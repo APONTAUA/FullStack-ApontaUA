@@ -169,7 +169,7 @@ async def alterar_associacao(
 
 
 @router.get(
-    "",
+    "/pesquisa",
     response_model=list[MaterialSearchRead],
     dependencies=[
         Depends(require_roles(*Papel)),
@@ -222,3 +222,22 @@ async def consultar_material(
         ) from None
 
     return _para_leitura(publicacao)
+
+
+@router.get(
+    "",
+    response_model=list[MaterialRead],
+    summary="Lista os materiais publicados de um tópico",
+)
+async def listar_por_topico(
+    topico_id: uuid.UUID,
+    session: Session,
+    _: CurrentRole,
+) -> list[MaterialRead]:
+    """US-021: acesso às notas de estudo de um tópico a partir da navegação académica."""
+    try:
+        publicacoes = await service.listar_materiais_do_topico(session, topico_id)
+    except service.TopicoNaoEncontrado:
+        codigo, mensagem = ERROS[service.TopicoNaoEncontrado]
+        raise HTTPException(status_code=codigo, detail=mensagem) from None
+    return [_para_leitura(publicacao) for publicacao in publicacoes]

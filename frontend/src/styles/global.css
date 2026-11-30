@@ -71,3 +71,18 @@ h3 { margin: 0 0 0.75rem; font-size: 1.15rem; }
 .topic-text { flex: 1 1 16rem; }
 .topic-text strong::before { content: counter(topico) ". "; color: #3d5257; }
 .topic-text p { margin: 0.25rem 0 0; color: #3d5257; }
+
+/* US-021 — navegação na estrutura académica */
+.breadcrumb ol { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.breadcrumb li + li::before { content: "›"; margin-right: 0.5rem; color: #526a70; }
+.breadcrumb [aria-current="location"] { font-weight: 700; }
+.nav-list { display: grid; gap: 0.5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.nav-item { display: grid; gap: 0.15rem; width: 100%; min-height: 2.75rem; padding: 0.75rem 1rem; border: 1px solid #d8e2e2; border-radius: 0.75rem; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.nav-item:hover, .nav-item:focus-visible { border-color: #0b5f73; background: #f2f8f9; }
+.nav-item span { color: #3d5257; font-size: 0.9rem; }
+.period-filter { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1rem 0 0; padding: 1rem; border: 1px solid #d8e2e2; border-radius: 0.75rem; }
+.period-filter legend { padding: 0 0.25rem; font-weight: 600; }
+.period-filter .uc-select { flex: 1 1 14rem; }
+.material-item { padding: 0.75rem 1rem; border: 1px solid #d8e2e2; border-radius: 0.75rem; }
+.material-item p { margin: 0.25rem 0 0; color: #3d5257; }
+.material-meta { font-size: 0.9rem; }

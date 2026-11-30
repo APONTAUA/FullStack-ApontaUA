@@ -287,3 +287,28 @@ async def obter_material(session: AsyncSession, material_id: uuid.UUID) -> Publi
         ficheiro=ficheiro,
         uc_id=topico.uc_id,
     )
+
+
+async def listar_materiais_do_topico(
+    session: AsyncSession, topico_id: uuid.UUID
+) -> list[Publicacao]:
+    """Materiais publicados de um tópico, do mais recente para o mais antigo (US-021, critério 5).
+
+    Os materiais removidos não aparecem na navegação (critério 7).
+    """
+    topico = await session.get(Topico, topico_id)
+    if topico is None:
+        raise TopicoNaoEncontrado
+
+    materiais = await session.scalars(
+        select(Material)
+        .where(Material.topico_id == topico_id, Material.estado == EstadoMaterial.PUBLICADO)
+        .order_by(Material.publicado_em.desc(), Material.titulo)
+    )
+    publicacoes = []
+    for material in materiais:
+        versao, ficheiro = await _versao_atual(session, material.id)
+        publicacoes.append(
+            Publicacao(material=material, versao=versao, ficheiro=ficheiro, uc_id=topico.uc_id)
+        )
+    return publicacoes

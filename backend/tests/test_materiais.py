@@ -527,7 +527,7 @@ async def test_pesquisa_por_titulo_e_descricao(
     assert segundo.status_code == 201
 
     response = await client.get(
-        URL,
+        f"{URL}/pesquisa",
         params={"q": "ALGORITMOS"},
         headers=headers(),
     )
@@ -567,7 +567,7 @@ async def test_pesquisa_exclui_materiais_removidos(
         await session.commit()
 
     pesquisa = await client.get(
-        URL,
+        f"{URL}/pesquisa",
         params={"q": "Matemática"},
         headers=headers(),
     )
@@ -590,7 +590,7 @@ async def test_pesquisa_sem_resultados(
     assert response.status_code == 201
 
     pesquisa = await client.get(
-        URL,
+        f"{URL}/pesquisa",
         params={"q": "Matemática"},
         headers=headers(),
     )
@@ -612,7 +612,7 @@ async def test_pesquisa_exige_autenticacao(
     cabecalhos: dict[str, str],
 ) -> None:
     response = await client.get(
-        URL,
+        f"{URL}/pesquisa",
         params={"q": "algoritmos"},
         headers=cabecalhos,
     )
