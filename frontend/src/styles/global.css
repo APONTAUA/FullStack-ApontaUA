@@ -93,3 +93,6 @@ h3 { margin: 0 0 0.75rem; font-size: 1.15rem; }
 .role-chip { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem; border: 1px solid #d8e2e2; border-radius: 999px; background: #f6fafa; }
 .role-chip .button-link:disabled { color: #6b8086; text-decoration: none; cursor: not-allowed; }
 .role-select { min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 1px solid #6b8086; border-radius: 0.5rem; background: #fff; color: inherit; }
+
+/* US-030 — download de materiais */
+.download { display: grid; justify-items: start; gap: 0.35rem; margin-top: 0.75rem; }

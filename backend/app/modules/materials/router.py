@@ -1,8 +1,11 @@
+import logging
 import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from minio.error import MinioException
 from sqlalchemy.ext.asyncio import AsyncSession
+from urllib3.exceptions import HTTPError
 
 from backend.app.core.config import settings
 from backend.app.core.database import get_db_session
@@ -11,12 +14,15 @@ from backend.app.modules.materials import service
 from backend.app.modules.materials.formats import TIPOS_POR_EXTENSAO
 from backend.app.modules.materials.schemas import (
     AssociacaoUpdate,
+    DownloadRead,
     FicheiroRead,
     MaterialCreate,
     MaterialRead,
     VersaoRead,
 )
 from backend.app.modules.storage.service import ObjectStorage
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/materiais")
 
@@ -181,3 +187,43 @@ async def listar_por_topico(
         codigo, mensagem = ERROS[service.TopicoNaoEncontrado]
         raise HTTPException(status_code=codigo, detail=mensagem) from None
     return [_para_leitura(publicacao) for publicacao in publicacoes]
+
+
+@router.get(
+    "/{material_id}/download",
+    response_model=DownloadRead,
+    summary="Obtém um link temporário para descarregar o ficheiro original",
+)
+async def descarregar(
+    material_id: uuid.UUID,
+    session: Session,
+    armazenamento: Armazenamento,
+    _: CurrentUser,
+) -> DownloadRead:
+    """US-030: só utilizadores autenticados descarregam materiais publicados (critérios 2 e 5)."""
+    try:
+        download = await service.preparar_download(session, armazenamento, material_id)
+    except service.MaterialNaoEncontrado:
+        codigo, mensagem = ERROS_ASSOCIACAO[service.MaterialNaoEncontrado]
+        raise HTTPException(status_code=codigo, detail=mensagem) from None
+    except service.FicheiroIndisponivel:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The file for this material is not available.",
+        ) from None
+    except (MinioException, HTTPError, OSError):
+        # Critério 6: o armazenamento falhou; o utilizador recebe uma mensagem clara.
+        logger.exception("Falha ao preparar o download do material %s", material_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="File storage is temporarily unavailable.",
+        ) from None
+    ficheiro = download.ficheiro
+    return DownloadRead(
+        url=download.url,
+        expira_em=download.expira_em,
+        nome_original=ficheiro.original_name,
+        tipo=ficheiro.mime_type,
+        tamanho_bytes=ficheiro.size_bytes,
+        sha256=ficheiro.checksum_sha256,
+    )
