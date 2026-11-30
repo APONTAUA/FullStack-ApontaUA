@@ -1,9 +1,7 @@
 """Cria as tabelas utilizador e atribuicao_papel (US-008).
 
-Também junta as duas cabeças de migração que existiam em dev.
-
-Revision ID: 0007_create_utilizador
-Revises: 0006_link_material_ano_letivo, 9e2cfd989132
+Revision ID: 0008_create_utilizador
+Revises: 0007_merge_heads
 """
 
 from collections.abc import Sequence
@@ -11,8 +9,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0007_create_utilizador"
-down_revision: str | Sequence[str] | None = ("0006_link_material_ano_letivo", "9e2cfd989132")
+revision: str = "0008_create_utilizador"
+down_revision: str | None = "0007_merge_heads"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
