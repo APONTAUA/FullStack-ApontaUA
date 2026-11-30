@@ -482,6 +482,33 @@ async def remover_associacao_periodo(
         await session.rollback()
         raise AssociacaoPeriodoDuplicada from None
 
+# US-021 — Navegação na estrutura académica
+
+
+async def listar_unidades_do_curso(
+    session: AsyncSession,
+    curso_id: uuid.UUID,
+    semestre_id: uuid.UUID | None = None,
+) -> list[UnidadeCurricular]:
+    """UCs de um curso, opcionalmente só as lecionadas num semestre (critérios 2, 3 e 6).
+
+    Só devolve associações que existem na base de dados, por isso uma UC de outro curso
+    ou não associada ao semestre nunca aparece (critério 7).
+    """
+    await obter_curso(session, curso_id)
+
+    consulta = select(UnidadeCurricular).where(UnidadeCurricular.curso_id == curso_id)
+    if semestre_id is not None:
+        await obter_semestre(session, semestre_id)
+        consulta = consulta.join(
+            UnidadeCurricularPeriodo,
+            UnidadeCurricularPeriodo.unidade_curricular_id == UnidadeCurricular.id,
+        ).where(UnidadeCurricularPeriodo.semestre_id == semestre_id)
+
+    resultado = await session.scalars(consulta.order_by(UnidadeCurricular.nome))
+    return list(resultado)
+
+
 # US-018 — Consulta dos períodos académicos de uma unidade curricular
 
 async def listar_periodos_unidade_curricular(

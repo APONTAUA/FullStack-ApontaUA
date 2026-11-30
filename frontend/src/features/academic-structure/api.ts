@@ -78,3 +78,48 @@ export function reorderTopicos(ucId: string, topicoIds: string[]): Promise<Topic
 export function deleteTopico(id: string): Promise<void> {
   return apiRequest<void>(`/topicos/${id}`, { method: 'DELETE' })
 }
+
+// US-021 — navegação na estrutura académica
+
+export type AnoLetivo = {
+  id: string
+  ano_inicio: number
+  ano_fim: number
+}
+
+export type Semestre = {
+  id: string
+  numero: number
+  ano_letivo_id: string
+}
+
+export type MaterialResumo = {
+  id: string
+  titulo: string
+  descricao: string | null
+  categoria: string
+  origem: string
+  ano_letivo: string | null
+  publicado_em: string
+  versao_atual: {
+    numero: number
+    ficheiro: { nome_original: string; tipo: string; tamanho_bytes: number }
+  }
+}
+
+export function listUnidadesDoCurso(cursoId: string, semestreId?: string): Promise<UnidadeCurricular[]> {
+  const query = semestreId ? `?semestre_id=${encodeURIComponent(semestreId)}` : ''
+  return apiRequest<UnidadeCurricular[]>(`/cursos/${cursoId}/unidades-curriculares${query}`)
+}
+
+export function listAnosLetivos(): Promise<AnoLetivo[]> {
+  return apiRequest<AnoLetivo[]>('/anos-letivos')
+}
+
+export function listSemestres(anoLetivoId: string): Promise<Semestre[]> {
+  return apiRequest<Semestre[]>(`/anos-letivos/${anoLetivoId}/semestres`)
+}
+
+export function listMateriaisDoTopico(topicoId: string): Promise<MaterialResumo[]> {
+  return apiRequest<MaterialResumo[]>(`/materiais?topico_id=${encodeURIComponent(topicoId)}`)
+}
