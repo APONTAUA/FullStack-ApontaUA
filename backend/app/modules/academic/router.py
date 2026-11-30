@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db_session
-from backend.app.core.permissions import CurrentRole, Papel, require_roles
+from backend.app.core.permissions import CurrentUser, Papel, require_roles
 from backend.app.modules.academic import service
 from backend.app.modules.academic.schemas import (
     AnoLetivoCreate,
@@ -44,12 +44,12 @@ DUPLICATE = HTTPException(
 
 
 @router.get("", response_model=list[CursoRead], summary="Lista os cursos")
-async def listar(session: Session, _: CurrentRole) -> list[CursoRead]:
+async def listar(session: Session, _: CurrentUser) -> list[CursoRead]:
     return [CursoRead.model_validate(c) for c in await service.listar_cursos(session)]
 
 
 @router.get("/{curso_id}", response_model=CursoRead, summary="Mostra um curso")
-async def obter(curso_id: uuid.UUID, session: Session, _: CurrentRole) -> CursoRead:
+async def obter(curso_id: uuid.UUID, session: Session, _: CurrentUser) -> CursoRead:
     try:
         return CursoRead.model_validate(await service.obter_curso(session, curso_id))
     except service.CursoNaoEncontrado:
@@ -123,7 +123,7 @@ UC_DUPLICATE = HTTPException(
 )
 async def listar_unidades(
     session: Session,
-    _: CurrentRole,
+    _: CurrentUser,
 ) -> list[UnidadeCurricularRead]:
     unidades = await service.listar_unidades_curriculares(session)
     return [UnidadeCurricularRead.model_validate(uc) for uc in unidades]
@@ -137,7 +137,7 @@ async def listar_unidades(
 async def obter_unidade(
     unidade_id: uuid.UUID,
     session: Session,
-    _: CurrentRole,
+    _: CurrentUser,
 ) -> UnidadeCurricularRead:
     try:
         unidade = await service.obter_unidade_curricular(session, unidade_id)
@@ -221,7 +221,7 @@ async def remover_unidade(
 )
 async def listar_anos_letivos(
     session: Session,
-    _: CurrentRole,
+    _: CurrentUser,
 ) -> list[AnoLetivoRead]:
     anos = await service.listar_anos_letivos(session)
     return [AnoLetivoRead.model_validate(ano) for ano in anos]
@@ -235,7 +235,7 @@ async def listar_anos_letivos(
 async def obter_ano_letivo(
     ano_id: uuid.UUID,
     session: Session,
-    _: CurrentRole,
+    _: CurrentUser,
 ) -> AnoLetivoRead:
     try:
         ano = await service.obter_ano_letivo(session, ano_id)
@@ -319,7 +319,7 @@ async def atualizar_ano_letivo(
 async def obter_semestre(
     semestre_id: uuid.UUID,
     session: Session,
-    _: CurrentRole,
+    _: CurrentUser,
 ) -> SemestreRead:
     try:
         semestre = await service.obter_semestre(session, semestre_id)
@@ -410,7 +410,7 @@ async def atualizar_semestre(
 async def listar_semestres_ano_letivo(
     ano_id: uuid.UUID,
     session: Session,
-    _: CurrentRole,
+    _: CurrentUser,
 ) -> list[SemestreRead]:
     try:
         semestres = await service.listar_semestres(session, ano_id)
@@ -432,7 +432,7 @@ async def listar_semestres_ano_letivo(
 async def listar_unidades_semestre(
     semestre_id: uuid.UUID,
     session: Session,
-    _: CurrentRole,
+    _: CurrentUser,
 ) -> list[UnidadeCurricularPeriodoRead]:
     try:
         associacoes = await service.listar_unidades_por_semestre(
@@ -521,7 +521,7 @@ async def remover_unidade_semestre(
 async def listar_periodos_unidade(
     unidade_id: uuid.UUID,
     session: Session,
-    _: CurrentRole,
+    _: CurrentUser,
 ) -> list[UnidadeCurricularPeriodoDetalheRead]:
     try:
         periodos = await service.listar_periodos_unidade_curricular(

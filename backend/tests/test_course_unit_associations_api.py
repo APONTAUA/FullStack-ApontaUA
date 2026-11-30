@@ -4,9 +4,11 @@ import uuid
 
 from httpx import AsyncClient
 
+from backend.tests.apoio import como
+
 CURSOS_URL = "/api/v1/cursos"
 UNIDADES_URL = "/api/v1/unidades-curriculares"
-ADMIN = {"X-Dev-Role": "administrador"}
+ADMIN = como("administrador")
 
 
 async def test_criar_e_consultar_unidade_com_curso(client: AsyncClient) -> None:
