@@ -15,7 +15,7 @@ from backend.app.core.database import get_db_session
 from backend.app.main import app
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
-from backend.app.modules.materials.models import Material, VersaoMaterial
+from backend.app.modules.materials.models import EstadoMaterial, Material, VersaoMaterial
 from backend.app.modules.materials.router import get_armazenamento
 from backend.app.modules.storage.models import StoredFile
 
@@ -348,9 +348,7 @@ async def test_rejeita_material_com_ano_letivo_inexistente(
 
     # O material não deve ser guardado na base de dados.
     async with session_factory() as session:
-        total = await session.scalar(
-            select(func.count()).select_from(Material)
-        )
+        total = await session.scalar(select(func.count()).select_from(Material))
         assert total == 0
 
 
@@ -502,3 +500,177 @@ async def test_associacao_sem_autor_devolve_401(
         headers=headers(autor=None),
     )
     assert response.status_code == 401
+
+
+# --- US-032 — Pesquisa de materiais por palavras-chave ---
+
+
+async def test_pesquisa_por_titulo_e_descricao(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+) -> None:
+    primeiro = await publicar(
+        client,
+        estrutura,
+        titulo="Algoritmos Distribuidos",
+        descricao="Resumo de arquitetura",
+    )
+    segundo = await publicar(
+        client,
+        estrutura,
+        titulo="Redes",
+        descricao="Algoritmos de consenso",
+    )
+
+    assert primeiro.status_code == 201
+    assert segundo.status_code == 201
+
+    response = await client.get(
+        URL,
+        params={"q": "ALGORITMOS"},
+        headers=headers(),
+    )
+
+    assert response.status_code == 200, response.text
+
+    resultados = response.json()
+    ids_encontrados = {item["id"] for item in resultados}
+
+    assert ids_encontrados == {
+        primeiro.json()["id"],
+        segundo.json()["id"],
+    }
+    assert all(item["uc_id"] == str(estrutura["uc"]) for item in resultados)
+
+
+async def test_pesquisa_exclui_materiais_removidos(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    response = await publicar(
+        client,
+        estrutura,
+        titulo="Resumo de Matemática",
+    )
+    assert response.status_code == 201
+
+    material_id = uuid.UUID(response.json()["id"])
+
+    async with session_factory() as session:
+        material = await session.get(Material, material_id)
+        assert material is not None
+
+        material.estado = EstadoMaterial.REMOVIDO
+        await session.commit()
+
+    pesquisa = await client.get(
+        URL,
+        params={"q": "Matemática"},
+        headers=headers(),
+    )
+
+    assert pesquisa.status_code == 200
+    assert pesquisa.json() == []
+
+
+async def test_pesquisa_sem_resultados(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+) -> None:
+    response = await publicar(
+        client,
+        estrutura,
+        titulo="Apontamentos de Redes",
+        descricao="Protocolos de comunicação",
+    )
+    assert response.status_code == 201
+
+    pesquisa = await client.get(
+        URL,
+        params={"q": "Matemática"},
+        headers=headers(),
+    )
+
+    assert pesquisa.status_code == 200, pesquisa.text
+    assert pesquisa.json() == []
+
+
+@pytest.mark.parametrize(
+    "cabecalhos",
+    [
+        {},
+        {"X-Dev-Role": "estudante"},
+        {"X-Dev-User-Id": str(AUTOR)},
+    ],
+)
+async def test_pesquisa_exige_autenticacao(
+    client: AsyncClient,
+    cabecalhos: dict[str, str],
+) -> None:
+    response = await client.get(
+        URL,
+        params={"q": "algoritmos"},
+        headers=cabecalhos,
+    )
+
+    assert response.status_code == 401
+
+
+async def test_consultar_detalhes_material_publicado(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+) -> None:
+    publicacao = await publicar(
+        client,
+        estrutura,
+        titulo="Apontamentos de Sistemas Distribuídos",
+        descricao="Resumo sobre comunicação entre processos",
+    )
+    assert publicacao.status_code == 201
+
+    material_id = publicacao.json()["id"]
+
+    resposta = await client.get(
+        f"{URL}/{material_id}",
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 200, resposta.text
+
+    detalhes = resposta.json()
+    assert detalhes["id"] == material_id
+    assert detalhes["titulo"] == "Apontamentos de Sistemas Distribuídos"
+    assert detalhes["descricao"] == "Resumo sobre comunicação entre processos"
+    assert detalhes["uc_id"] == str(estrutura["uc"])
+    assert detalhes["versao_atual"]["numero"] == 1
+
+
+async def test_consultar_material_removido_devolve_404(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    publicacao = await publicar(client, estrutura, titulo="Material removido")
+    assert publicacao.status_code == 201
+
+    material_id = uuid.UUID(publicacao.json()["id"])
+
+    async with session_factory() as session:
+        material = await session.get(Material, material_id)
+        assert material is not None
+        material.estado = EstadoMaterial.REMOVIDO
+        await session.commit()
+
+    resposta = await client.get(
+        f"{URL}/{material_id}",
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 404
+    assert resposta.json()["detail"] == "Material not found."
