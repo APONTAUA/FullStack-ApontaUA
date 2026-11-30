@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
 
 import { CursosAdminPage } from '../features/academic-structure/CursosAdminPage'
+import { NavegacaoPage } from '../features/academic-structure/NavegacaoPage'
 import { TopicosAdminPage } from '../features/academic-structure/TopicosAdminPage'
 import { getUtilizadorAtual, type Papel } from '../features/utilizadores/api'
 import { UtilizadoresAdminPage } from '../features/utilizadores/UtilizadoresAdminPage'
 import { DEV_USERS, getDevUserId, setDevUserId } from '../services/api/client'
 
-type Secao = 'cursos' | 'topicos' | 'utilizadores'
+type Secao = 'navegar' | 'cursos' | 'topicos' | 'utilizadores'
 
 type Sessao = { id: string | null; papeis: Papel[] }
 
 const SECOES: { id: Secao; label: string; soAdministrador?: boolean }[] = [
+  { id: 'navegar', label: 'Navegar' },
   { id: 'cursos', label: 'Cursos' },
   { id: 'topicos', label: 'Tópicos' },
   { id: 'utilizadores', label: 'Utilizadores', soAdministrador: true },
@@ -19,7 +21,7 @@ const SECOES: { id: Secao; label: string; soAdministrador?: boolean }[] = [
 export function App() {
   const [devUserId, setDevUser] = useState(getDevUserId())
   const [sessao, setSessao] = useState<Sessao>({ id: null, papeis: [] })
-  const [secao, setSecao] = useState<Secao>('cursos')
+  const [secao, setSecao] = useState<Secao>('navegar')
 
   // US-009: as permissões mostradas na interface vêm dos papéis guardados no servidor.
   // O backend volta a verificar tudo; a interface só esconde o que o utilizador não pode usar.
@@ -39,7 +41,7 @@ export function App() {
 
   const canManage = sessao.papeis.includes('administrador')
   const secoes = SECOES.filter((item) => !item.soAdministrador || canManage)
-  const secaoAtual = secoes.some((item) => item.id === secao) ? secao : 'cursos'
+  const secaoAtual = secoes.some((item) => item.id === secao) ? secao : 'navegar'
 
   function changeUser(next: string) {
     setDevUserId(next)
@@ -84,6 +86,7 @@ export function App() {
       </nav>
 
       {/* A key obriga a recarregar os dados quando muda o utilizador ou os seus papéis. */}
+      {secaoAtual === 'navegar' && <NavegacaoPage key={devUserId} />}
       {secaoAtual === 'cursos' && <CursosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
       {secaoAtual === 'topicos' && <TopicosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
       {secaoAtual === 'utilizadores' && <UtilizadoresAdminPage key={devUserId} utilizadorAtualId={sessao.id} />}

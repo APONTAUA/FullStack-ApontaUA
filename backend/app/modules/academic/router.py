@@ -104,6 +104,30 @@ async def remover(curso_id: uuid.UUID, session: Session) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.get(
+    "/{curso_id}/unidades-curriculares",
+    response_model=list[UnidadeCurricularRead],
+    summary="Lista as unidades curriculares de um curso",
+)
+async def listar_unidades_do_curso(
+    curso_id: uuid.UUID,
+    session: Session,
+    _: CurrentUser,
+    semestre_id: uuid.UUID | None = None,
+) -> list[UnidadeCurricularRead]:
+    """US-021: navegação do curso para as suas UCs, opcionalmente filtradas por semestre."""
+    try:
+        unidades = await service.listar_unidades_do_curso(session, curso_id, semestre_id)
+    except service.CursoNaoEncontrado:
+        raise NOT_FOUND from None
+    except service.SemestreNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Semester not found.",
+        ) from None
+    return [UnidadeCurricularRead.model_validate(uc) for uc in unidades]
+
+
 # Endpoints de unidades curriculares (US-016, #95)
 
 UC_NOT_FOUND = HTTPException(
