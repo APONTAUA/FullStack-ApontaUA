@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db_session
-from backend.app.core.permissions import CurrentRole, Papel, require_roles
+from backend.app.core.permissions import CurrentUser, Papel, require_roles
 from backend.app.modules.academic.topicos import service
 from backend.app.modules.academic.topicos.schemas import (
     TopicoCreate,
@@ -33,7 +33,7 @@ DUPLICATE = HTTPException(
     response_model=list[TopicoRead],
     summary="Lista os tópicos de uma unidade curricular",
 )
-async def listar(uc_id: uuid.UUID, session: Session, _: CurrentRole) -> list[TopicoRead]:
+async def listar(uc_id: uuid.UUID, session: Session, _: CurrentUser) -> list[TopicoRead]:
     try:
         topicos = await service.listar_topicos(session, uc_id)
     except service.UnidadeCurricularNaoEncontrada:
@@ -77,7 +77,7 @@ async def reordenar(uc_id: uuid.UUID, dados: TopicoOrdem, session: Session) -> l
 
 
 @router.get("/topicos/{topico_id}", response_model=TopicoRead, summary="Mostra um tópico")
-async def obter(topico_id: uuid.UUID, session: Session, _: CurrentRole) -> TopicoRead:
+async def obter(topico_id: uuid.UUID, session: Session, _: CurrentUser) -> TopicoRead:
     try:
         return TopicoRead.model_validate(await service.obter_topico(session, topico_id))
     except service.TopicoNaoEncontrado:

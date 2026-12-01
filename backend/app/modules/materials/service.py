@@ -9,7 +9,6 @@ from fastapi import UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.permissions import Papel
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
 from backend.app.modules.materials.formats import nome_seguro, tipo_do_ficheiro
@@ -218,7 +217,8 @@ async def alterar_associacao(
     material_id: uuid.UUID,
     dados: AssociacaoUpdate,
     utilizador_id: uuid.UUID,
-    papel: Papel,
+    *,
+    e_administrador: bool,
 ) -> Publicacao:
     """Muda a UC e o tópico de um material, mantendo as associações válidas (US-020, critério 6).
 
@@ -229,7 +229,7 @@ async def alterar_associacao(
         raise MaterialNaoEncontrado
     if material.estado == EstadoMaterial.REMOVIDO:
         raise MaterialRemovido
-    if papel != Papel.ADMINISTRADOR and material.autor_id != utilizador_id:
+    if not e_administrador and material.autor_id != utilizador_id:
         raise SemPermissao
 
     await _validar_associacao(session, dados.uc_id, dados.topico_id)

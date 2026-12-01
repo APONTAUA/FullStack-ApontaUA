@@ -18,17 +18,19 @@ from backend.app.modules.academic.topicos.models import Topico
 from backend.app.modules.materials.models import Material, VersaoMaterial
 from backend.app.modules.materials.router import get_armazenamento
 from backend.app.modules.storage.models import StoredFile
+from backend.tests.apoio import AUTOR, como
 
 URL = "/api/v1/materiais"
-AUTOR = uuid.UUID("11111111-1111-4111-8111-111111111111")
 PDF = b"%PDF-1.7\nconteudo de teste\n"
 
 
 def headers(papel: str = "estudante", autor: uuid.UUID | str | None = AUTOR) -> dict[str, str]:
-    result = {"X-Dev-Role": papel}
-    if autor is not None:
-        result["X-Dev-User-Id"] = str(autor)
-    return result
+    """Por omissão, o autor (estudante); com outro papel, o utilizador de teste desse papel."""
+    if autor is None:
+        return {}
+    if papel != "estudante" and autor == AUTOR:
+        return como(papel)
+    return {"X-Dev-User-Id": str(autor)}
 
 
 class FakeStorage:
@@ -91,7 +93,8 @@ def ficheiro(nome: str = "resumo.pdf", conteudo: bytes = PDF, tipo: str = "appli
 
 async def publicar(client: AsyncClient, estrutura, *, h=None, files=None, **extra):
     return await client.post(
-        URL, data=form(estrutura, **extra), files=files or ficheiro(), headers=h or headers()
+        URL, data=form(estrutura, **extra), files=files or ficheiro(),
+        headers=headers() if h is None else h,
     )
 
 
@@ -309,10 +312,10 @@ async def test_autor_obrigatorio(
     assert response.status_code == 401
 
 
-async def test_sem_papel_devolve_401(client: AsyncClient, storage: FakeStorage, estrutura) -> None:
-    response = await client.post(
-        URL, data=form(estrutura), files=ficheiro(), headers={"X-Dev-User-Id": str(AUTOR)}
-    )
+async def test_utilizador_desconhecido_devolve_401(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    response = await publicar(client, estrutura, h=headers(autor=uuid.uuid4()))
     assert response.status_code == 401
 
 
@@ -456,7 +459,7 @@ async def test_outro_utilizador_nao_pode_mudar(
     response = await client.patch(
         associacao_url(material),
         json={"uc_id": str(estrutura["uc"]), "topico_id": str(outro_topico)},
-        headers=headers("docente", autor=uuid.uuid4()),
+        headers=headers("docente"),
     )
     assert response.status_code == 403
 
@@ -467,7 +470,7 @@ async def test_administrador_pode_mudar(
     response = await client.patch(
         associacao_url(material),
         json={"uc_id": str(estrutura["uc"]), "topico_id": str(outro_topico)},
-        headers=headers("administrador", autor=uuid.uuid4()),
+        headers=headers("administrador"),
     )
     assert response.status_code == 200
 

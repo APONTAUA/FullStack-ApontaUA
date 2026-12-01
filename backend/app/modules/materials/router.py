@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
 from backend.app.core.database import get_db_session
-from backend.app.core.permissions import CurrentRole, CurrentUserId, Papel, require_roles
+from backend.app.core.permissions import CurrentUser, CurrentUserId, Papel, require_roles
 from backend.app.modules.materials import service
 from backend.app.modules.materials.formats import TIPOS_POR_EXTENSAO
 from backend.app.modules.materials.schemas import (
@@ -147,13 +147,16 @@ ERROS_ASSOCIACAO = {
 async def alterar_associacao(
     material_id: uuid.UUID,
     dados: AssociacaoUpdate,
-    papel: CurrentRole,
-    utilizador_id: CurrentUserId,
+    utilizador: CurrentUser,
     session: Session,
 ) -> MaterialRead:
     try:
         publicacao = await service.alterar_associacao(
-            session, material_id, dados, utilizador_id, papel
+            session,
+            material_id,
+            dados,
+            utilizador.id,
+            e_administrador=utilizador.tem_papel(Papel.ADMINISTRADOR),
         )
     except tuple(ERROS_ASSOCIACAO) as erro:
         codigo, mensagem = ERROS_ASSOCIACAO[type(erro)]
@@ -169,7 +172,7 @@ async def alterar_associacao(
 async def listar_por_topico(
     topico_id: uuid.UUID,
     session: Session,
-    _: CurrentRole,
+    _: CurrentUser,
 ) -> list[MaterialRead]:
     """US-021: acesso às notas de estudo de um tópico a partir da navegação académica."""
     try:

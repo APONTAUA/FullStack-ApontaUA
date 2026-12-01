@@ -5,11 +5,13 @@ import uuid
 import pytest
 from httpx import AsyncClient
 
+from backend.tests.apoio import como
+
 CURSOS_URL = "/api/v1/cursos"
 UNIDADES_URL = "/api/v1/unidades-curriculares"
 
-ADMIN = {"X-Dev-Role": "administrador"}
-ESTUDANTE = {"X-Dev-Role": "estudante"}
+ADMIN = como("administrador")
+ESTUDANTE = como("estudante")
 
 
 @pytest.mark.parametrize("operacao", ["criar", "atualizar"])

@@ -11,20 +11,27 @@ export class ApiError extends Error {
 }
 
 /*
- * Papel provisório (US-015): enquanto não há autenticação (EPIC-01/EPIC-02), o backend lê o papel
- * do cabeçalho X-Dev-Role, apenas em development e test. Só é enviado em modo de desenvolvimento.
+ * Utilizador provisório (US-009): enquanto não há autenticação (EPIC-01), o backend identifica o
+ * utilizador pelo cabeçalho X-Dev-User-Id, apenas em development e test, e lê os papéis dele da
+ * base de dados. Os utilizadores abaixo são criados com
+ * `python -m backend.app.modules.utilizadores.seed dev`.
  */
-export const DEV_ROLES = ['administrador', 'representante', 'moderador', 'docente', 'estudante'] as const
-export type DevRole = (typeof DEV_ROLES)[number]
+export const DEV_USERS = [
+  { id: '00000000-0000-4000-8000-000000000001', nome: 'Ana Administradora (administrador)' },
+  { id: '00000000-0000-4000-8000-000000000002', nome: 'Rui Representante (representante)' },
+  { id: '00000000-0000-4000-8000-000000000003', nome: 'Marta Moderadora (moderador)' },
+  { id: '00000000-0000-4000-8000-000000000004', nome: 'Daniela Docente (docente)' },
+  { id: '00000000-0000-4000-8000-000000000005', nome: 'Eduardo Estudante (estudante)' },
+] as const
 
-let devRole: DevRole = 'administrador'
+let devUserId: string = DEV_USERS[0].id
 
-export function getDevRole(): DevRole {
-  return devRole
+export function getDevUserId(): string {
+  return devUserId
 }
 
-export function setDevRole(role: DevRole): void {
-  devRole = role
+export function setDevUserId(id: string): void {
+  devUserId = id
 }
 
 type RequestOptions = {
@@ -43,7 +50,7 @@ function errorMessage(payload: unknown, fallback: string): string {
 export async function apiRequest<T>(path: string, { method = 'GET', body }: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  if (import.meta.env.DEV) headers['X-Dev-Role'] = devRole
+  if (import.meta.env.DEV) headers['X-Dev-User-Id'] = devUserId
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,

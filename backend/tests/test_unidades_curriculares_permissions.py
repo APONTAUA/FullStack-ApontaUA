@@ -8,10 +8,11 @@ from sqlalchemy import Column, ForeignKey, Table, Uuid, insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from backend.app.core.db_base import Base
+from backend.tests.apoio import como
 
 URL = "/api/v1/unidades-curriculares"
 
-ESTUDANTE = {"X-Dev-Role": "estudante"}
+ESTUDANTE = como("estudante")
 
 
 async def test_estudante_nao_pode_criar_unidade_curricular(client: AsyncClient) -> None:
@@ -67,7 +68,7 @@ async def test_sem_papel_devolve_401(client: AsyncClient, method: str) -> None:
     assert response.status_code == 401
 
 
-ADMIN = {"X-Dev-Role": "administrador"}
+ADMIN = como("administrador")
 
 
 @pytest.mark.parametrize(

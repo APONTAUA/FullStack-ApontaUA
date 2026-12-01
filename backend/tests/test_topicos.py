@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from backend.app.core.db_base import Base
 from backend.app.modules.academic.models import UnidadeCurricular
+from backend.tests.apoio import como
 
-ADMIN = {"X-Dev-Role": "administrador"}
-ESTUDANTE = {"X-Dev-Role": "estudante"}
+ADMIN = como("administrador")
+ESTUDANTE = como("estudante")
 
 
 @pytest.fixture

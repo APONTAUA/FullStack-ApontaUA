@@ -31,4 +31,25 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'Tópicos' })).toBeInTheDocument()
     expect(await screen.findByText('Ainda não há unidades curriculares registadas.')).toBeInTheDocument()
   })
+
+  it('mostra a secção Utilizadores só a administradores', async () => {
+    let papeis = ['administrador']
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('/utilizadores/me')
+          ? new Response(JSON.stringify({ id: 'u1', papeis }), { status: 200 })
+          : new Response('[]', { status: 200 }),
+      ),
+    )
+
+    render(<App />)
+    expect(await screen.findByRole('button', { name: 'Utilizadores' })).toBeInTheDocument()
+
+    cleanup()
+    papeis = ['estudante']
+    render(<App />)
+    await screen.findByText('Ainda não há cursos registados.')
+    expect(screen.queryByRole('button', { name: 'Utilizadores' })).not.toBeInTheDocument()
+  })
 })
