@@ -240,28 +240,30 @@ async def alterar_associacao(
 
 
 async def pesquisar_materiais(
-    session: AsyncSession, pesquisa: str
+    session: AsyncSession, pesquisa: str, *, limit: int = 20, offset: int = 0
 ) -> list[tuple[Material, uuid.UUID]]:
     """Pesquisa materiais publicados por título ou descrição (US-032)."""
 
-    termo = pesquisa.strip()
-    if not termo:
+    palavras = pesquisa.split()
+    if not palavras:
         return []
 
-    termo = termo.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
-    padrao = f"%{termo}%"
+    condicoes = []
+    for palavra in palavras:
+        termo = palavra.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
+        padrao = f"%{termo}%"
+        condicoes.append(
+            Material.titulo.ilike(padrao, escape="\\")
+            | Material.descricao.ilike(padrao, escape="\\")
+        )
 
     consulta = (
         select(Material, Topico.uc_id)
         .join(Topico, Material.topico_id == Topico.id)
-        .where(
-            Material.estado == EstadoMaterial.PUBLICADO,
-            (
-                Material.titulo.ilike(padrao, escape="\\")
-                | Material.descricao.ilike(padrao, escape="\\")
-            ),
-        )
-        .order_by(Material.publicado_em.desc())
+        .where(Material.estado == EstadoMaterial.PUBLICADO, *condicoes)
+        .order_by(Material.publicado_em.desc(), Material.id.desc())
+        .limit(limit)
+        .offset(offset)
     )
 
     resultado = await session.execute(consulta)

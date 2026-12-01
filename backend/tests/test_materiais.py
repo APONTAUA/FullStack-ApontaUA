@@ -544,6 +544,106 @@ async def test_pesquisa_por_titulo_e_descricao(
     assert all(item["uc_id"] == str(estrutura["uc"]) for item in resultados)
 
 
+@pytest.mark.parametrize(
+    "termo",
+    [
+        "algoritmos arquitetura",
+        "distribuidos algoritmos",
+        "ARQUITETURA ALGORITMOS",
+    ],
+)
+async def test_pesquisa_com_varias_palavras(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    termo: str,
+) -> None:
+    primeiro = await publicar(
+        client,
+        estrutura,
+        titulo="Algoritmos Distribuidos",
+        descricao="Resumo de arquitetura",
+    )
+    segundo = await publicar(
+        client,
+        estrutura,
+        titulo="Redes de Computadores",
+        descricao="Arquitetura de redes",
+    )
+
+    assert primeiro.status_code == 201
+    assert segundo.status_code == 201
+
+    resposta = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": termo},
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    assert [item["id"] for item in resposta.json()] == [primeiro.json()["id"]]
+
+
+async def test_pesquisa_com_paginacao(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+) -> None:
+    ids = set()
+
+    for numero in range(3):
+        resposta = await publicar(
+            client,
+            estrutura,
+            titulo=f"Material de paginacao {numero}",
+        )
+        assert resposta.status_code == 201
+        ids.add(resposta.json()["id"])
+
+    primeira = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "paginacao", "limit": 2, "offset": 0},
+        headers=headers(),
+    )
+    segunda = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "paginacao", "limit": 2, "offset": 2},
+        headers=headers(),
+    )
+
+    assert primeira.status_code == 200, primeira.text
+    assert segunda.status_code == 200, segunda.text
+
+    ids_primeira = {item["id"] for item in primeira.json()}
+    ids_segunda = {item["id"] for item in segunda.json()}
+
+    assert len(ids_primeira) == 2
+    assert len(ids_segunda) == 1
+    assert ids_primeira.isdisjoint(ids_segunda)
+    assert ids_primeira | ids_segunda == ids
+
+
+@pytest.mark.parametrize(
+    "parametros",
+    [
+        {"q": "material", "limit": 0},
+        {"q": "material", "limit": 101},
+        {"q": "material", "limit": -1},
+        {"q": "material", "offset": -1},
+    ],
+)
+async def test_pesquisa_rejeita_paginacao_invalida(
+    client: AsyncClient,
+    parametros: dict,
+) -> None:
+    resposta = await client.get(
+        f"{URL}/pesquisa",
+        params=parametros,
+        headers=headers(),
+    )
+    assert resposta.status_code == 422
+
+
 async def test_pesquisa_exclui_materiais_removidos(
     client: AsyncClient,
     storage: FakeStorage,
