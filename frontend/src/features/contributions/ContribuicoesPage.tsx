@@ -23,7 +23,12 @@ function describeError(error: unknown): string {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })
+  return new Date(iso).toLocaleDateString('pt-PT', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Europe/Lisbon',
+  })
 }
 
 function anunciar(total: number): string {
@@ -139,7 +144,7 @@ export function ContribuicoesPage() {
                   <li key={material.id} className="material-item">
                     <strong>{material.titulo}</strong>
                     <p className="material-meta">
-                      <span>{CATEGORIAS[material.categoria]}</span>
+                      <span>{CATEGORIAS[material.categoria] ?? material.categoria}</span>
                       <span>
                         {material.uc_codigo} — {material.uc_nome}
                       </span>
