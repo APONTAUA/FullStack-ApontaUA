@@ -8,14 +8,16 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from backend.app.core.papeis import Papel
 from backend.app.main import app
 from backend.app.modules.academic.models import UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
 from backend.app.modules.materials.models import EstadoMaterial, Material, OrigemMaterial
 from backend.app.modules.materials.router import get_armazenamento
+from backend.tests.apoio import AUTOR, UTILIZADOR_POR_PAPEL
 
-AUTOR = uuid.UUID("22222222-2222-4222-8222-222222222222")
-OUTRO = uuid.UUID("33333333-3333-4333-8333-333333333333")
+# Outro utilizador que também publica e vê as contribuições do AUTOR.
+OUTRO = UTILIZADOR_POR_PAPEL[Papel.DOCENTE]
 PDF = b"%PDF-1.7\nteste\n"
 
 
@@ -23,8 +25,8 @@ def url(autor: uuid.UUID | str) -> str:
     return f"/api/v1/utilizadores/{autor}/contribuicoes"
 
 
-def headers(autor: uuid.UUID = AUTOR, papel: str = "estudante") -> dict[str, str]:
-    return {"X-Dev-Role": papel, "X-Dev-User-Id": str(autor)}
+def headers(autor: uuid.UUID = AUTOR) -> dict[str, str]:
+    return {"X-Dev-User-Id": str(autor)}
 
 
 class FakeStorage:
@@ -90,7 +92,7 @@ async def test_lista_materiais_publicados_do_autor(
     await alterar(session_factory, recente, publicado_em=agora - timedelta(days=1))
 
     # Visto por outro utilizador: as contribuições são públicas.
-    response = await client.get(url(AUTOR), headers=headers(OUTRO, "docente"))
+    response = await client.get(url(AUTOR), headers=headers(OUTRO))
 
     assert response.status_code == 200, response.text
     body = response.json()
