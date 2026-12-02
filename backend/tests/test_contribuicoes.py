@@ -147,3 +147,27 @@ async def test_sem_papel_devolve_401(client: AsyncClient) -> None:
 async def test_id_invalido_devolve_422(client: AsyncClient) -> None:
     response = await client.get(url("abc"), headers=headers())
     assert response.status_code == 422
+
+
+# Paginação: a lista vem por páginas, mas os totais contam todos os materiais.
+async def test_pagina_os_materiais(client: AsyncClient, estrutura) -> None:
+    for letra in ("A", "B", "C"):
+        await publicar(client, estrutura, f"Material {letra}")
+
+    primeira = (await client.get(url(AUTOR), params={"limit": 2}, headers=headers())).json()
+    segunda = (
+        await client.get(url(AUTOR), params={"limit": 2, "offset": 2}, headers=headers())
+    ).json()
+
+    assert len(primeira["materiais"]) == 2
+    assert len(segunda["materiais"]) == 1
+    assert primeira["materiais_publicados"] == 3
+    ids_primeira = {m["id"] for m in primeira["materiais"]}
+    ids_segunda = {m["id"] for m in segunda["materiais"]}
+    assert ids_primeira.isdisjoint(ids_segunda)
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
+async def test_recusa_paginacao_invalida(client: AsyncClient, params: dict) -> None:
+    response = await client.get(url(AUTOR), params=params, headers=headers())
+    assert response.status_code == 422

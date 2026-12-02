@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db_session
@@ -25,5 +25,10 @@ AUTENTICADO = Depends(require_roles(*Papel))
     dependencies=[AUTENTICADO],
     summary="Lista as contribuições públicas de um utilizador",
 )
-async def ver_contribuicoes(autor_id: uuid.UUID, session: Session) -> ContribuicoesRead:
-    return await service.listar_contribuicoes(session, autor_id)
+async def ver_contribuicoes(
+    autor_id: uuid.UUID,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ContribuicoesRead:
+    return await service.listar_contribuicoes(session, autor_id, limit=limit, offset=offset)
