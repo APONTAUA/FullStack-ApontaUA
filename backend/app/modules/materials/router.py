@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
@@ -14,6 +14,7 @@ from backend.app.modules.materials.schemas import (
     FicheiroRead,
     MaterialCreate,
     MaterialRead,
+    MaterialSearchRead,
     VersaoRead,
 )
 from backend.app.modules.storage.service import ObjectStorage
@@ -161,6 +162,62 @@ async def alterar_associacao(
     except tuple(ERROS_ASSOCIACAO) as erro:
         codigo, mensagem = ERROS_ASSOCIACAO[type(erro)]
         raise HTTPException(status_code=codigo, detail=mensagem) from None
+    return _para_leitura(publicacao)
+
+
+@router.get(
+    "/pesquisa",
+    response_model=list[MaterialSearchRead],
+    dependencies=[
+        Depends(require_roles(*Papel)),
+    ],
+    summary="Pesquisa materiais por palavras-chave",
+)
+async def pesquisar(
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[MaterialSearchRead]:
+    resultados = await service.pesquisar_materiais(session, q, limit=limit, offset=offset)
+
+    return [
+        MaterialSearchRead(
+            id=material.id,
+            titulo=material.titulo,
+            descricao=material.descricao,
+            categoria=material.categoria,
+            origem=material.origem,
+            ano_letivo=material.ano_letivo,
+            uc_id=uc_id,
+            topico_id=material.topico_id,
+            autor_id=material.autor_id,
+            publicado_em=material.publicado_em,
+        )
+        for material, uc_id in resultados
+    ]
+
+
+@router.get(
+    "/{material_id}",
+    response_model=MaterialRead,
+    dependencies=[
+        Depends(require_roles(*Papel)),
+    ],
+    summary="Consulta os detalhes de um material publicado",
+)
+async def consultar_material(
+    material_id: uuid.UUID,
+    session: Session,
+) -> MaterialRead:
+    try:
+        publicacao = await service.obter_material(session, material_id)
+    except service.MaterialNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Material not found.",
+        ) from None
+
     return _para_leitura(publicacao)
 
 

@@ -87,3 +87,20 @@ class MaterialRead(BaseModel):
     autor_id: uuid.UUID | None
     publicado_em: datetime
     versao_atual: VersaoRead
+
+
+class MaterialSearchRead(BaseModel):
+    """Dados de um material apresentado nos resultados da pesquisa (US-032)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    titulo: str
+    descricao: str | None
+    categoria: CategoriaMaterial
+    origem: OrigemMaterial
+    ano_letivo: str | None
+    uc_id: uuid.UUID
+    topico_id: uuid.UUID
+    autor_id: uuid.UUID | None
+    publicado_em: datetime
