@@ -22,6 +22,7 @@ const MATERIAL: MaterialResumo = {
   uc_id: 'uc1',
   topico_id: 't1',
   publicado_em: '2026-11-20T10:00:00Z',
+    autor_id: '00000000-0000-4000-8000-000000000004',
   versao_atual: { numero: 2, ficheiro: { nome_original: 'resumo.pdf', tipo: 'application/pdf', tamanho_bytes: 10 } },
 }
 
