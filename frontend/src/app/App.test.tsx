@@ -52,4 +52,14 @@ describe('App', () => {
     await screen.findByText('Ainda não há cursos registados.')
     expect(screen.queryByRole('button', { name: 'Utilizadores' })).not.toBeInTheDocument()
   })
+
+  it('abre a secção Contribuições', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200 })))
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Contribuições' }))
+
+    expect(screen.getByRole('heading', { name: 'Contribuições' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Identificador do utilizador')).toBeInTheDocument()
+  })
 })
