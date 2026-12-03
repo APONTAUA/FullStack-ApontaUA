@@ -102,8 +102,8 @@ export function NavegacaoPage() {
   const anos = useCarregar<AnoLetivo>(curso ? 'anos' : null, listAnosLetivos)
   const semestres = useCarregar<Semestre>(anoId || null, () => listSemestres(anoId))
   const unidades = useCarregar<UnidadeCurricular>(
-    curso ? `${curso.id}:${semestreId}` : null,
-    () => listUnidadesDoCurso(curso!.id, semestreId || undefined),
+    curso ? `${curso.id}:${anoId}:${semestreId}` : null,
+    () => listUnidadesDoCurso(curso!.id, anoId || undefined, semestreId || undefined),
   )
   const topicos = useCarregar<Topico>(uc?.id ?? null, () => listTopicos(uc!.id))
   const materiais = useCarregar<MaterialResumo>(topico?.id ?? null, () => listMateriaisDoTopico(topico!.id))
