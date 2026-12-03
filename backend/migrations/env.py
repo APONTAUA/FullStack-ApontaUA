@@ -12,6 +12,7 @@ from backend.app.modules.academic import models as academic_models  # noqa: F401
 from backend.app.modules.academic.topicos import models as topico_models  # noqa: F401
 from backend.app.modules.materials import models as materials_models  # noqa: F401
 from backend.app.modules.storage import models as storage_models  # noqa: F401
+from backend.app.modules.suggestions import models as suggestions_models  # noqa: F401
 from backend.app.modules.utilizadores import models as utilizadores_models  # noqa: F401
 
 config = context.config

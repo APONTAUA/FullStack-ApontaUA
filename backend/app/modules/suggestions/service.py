@@ -1,0 +1,101 @@
+"""Submissão de sugestões sobre materiais de outros utilizadores (US-045)."""
+
+import logging
+import uuid
+from dataclasses import dataclass
+
+from fastapi import UploadFile
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.modules.materials.formats import nome_seguro, tipo_do_ficheiro
+from backend.app.modules.materials.models import EstadoMaterial, Material
+from backend.app.modules.materials.service import (
+    Armazenamento,
+    FormatoNaoSuportado,
+    MaterialNaoEncontrado,
+    MaterialRemovido,
+    _ler_ficheiro,
+)
+from backend.app.modules.storage.models import StoredFile
+from backend.app.modules.suggestions.models import Sugestao
+from backend.app.modules.suggestions.schemas import SugestaoCreate
+
+logger = logging.getLogger(__name__)
+
+
+class SugestaoAoProprioMaterial(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Submissao:
+    sugestao: Sugestao
+    anexo: StoredFile | None
+
+
+async def submeter_sugestao(
+    session: AsyncSession,
+    armazenamento: Armazenamento,
+    material_id: uuid.UUID,
+    dados: SugestaoCreate,
+    autor_id: uuid.UUID,
+    anexo: UploadFile | None,
+    max_bytes: int,
+) -> Submissao:
+    """Guarda a sugestão como pendente, sem tocar no material (RN-082)."""
+    material = await session.get(Material, material_id)
+    if material is None:
+        raise MaterialNaoEncontrado
+    if material.estado == EstadoMaterial.REMOVIDO:
+        raise MaterialRemovido
+    # RN-081: só se sugere em materiais de outras pessoas.
+    if material.autor_id == autor_id:
+        raise SugestaoAoProprioMaterial
+
+    sugestao_id = uuid.uuid4()
+    guardado: StoredFile | None = None
+    object_key: str | None = None
+
+    # Um campo de ficheiro vazio no formulário chega sem nome: conta como sem anexo.
+    if anexo is not None and anexo.filename:
+        nome = nome_seguro(anexo.filename)
+        tipo = tipo_do_ficheiro(nome) if nome else None
+        if tipo is None:
+            raise FormatoNaoSuportado
+        conteudo, tamanho, sha256 = await _ler_ficheiro(anexo, max_bytes)
+        object_key = f"suggestions/{sugestao_id}/{uuid.uuid4().hex}"
+        await armazenamento.upload(object_key, conteudo, tamanho, tipo, sha256)
+        guardado = StoredFile(
+            object_key=object_key,
+            original_name=nome,
+            mime_type=tipo,
+            size_bytes=tamanho,
+            checksum_sha256=sha256,
+        )
+
+    try:
+        if guardado is not None:
+            session.add(guardado)
+            await session.flush()
+        sugestao = Sugestao(
+            id=sugestao_id,
+            material_id=material.id,
+            autor_id=autor_id,  # RN-092
+            titulo=dados.titulo,
+            descricao=dados.descricao,
+            anexo_id=guardado.id if guardado else None,
+        )
+        session.add(sugestao)
+        await session.commit()
+    except BaseException:
+        # Tal como na publicação: sem registo na base de dados, o anexo ficaria órfão.
+        await session.rollback()
+        if object_key is not None:
+            try:
+                await armazenamento.delete(object_key)
+            except Exception:
+                logger.exception("Não foi possível apagar o objeto órfão %s", object_key)
+        raise
+
+    await session.refresh(sugestao)
+    return Submissao(sugestao=sugestao, anexo=guardado)

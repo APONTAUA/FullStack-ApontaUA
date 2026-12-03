@@ -1,0 +1,162 @@
+"""Testes da US-045 — sugerir alterações a materiais de outros utilizadores."""
+
+import io
+import uuid
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from backend.app.core.papeis import Papel
+from backend.app.main import app
+from backend.app.modules.academic.models import UnidadeCurricular
+from backend.app.modules.academic.topicos.models import Topico
+from backend.app.modules.materials.models import EstadoMaterial, Material, VersaoMaterial
+from backend.app.modules.materials.router import get_armazenamento
+from backend.tests.apoio import AUTOR, UTILIZADOR_POR_PAPEL
+
+# Quem sugere: outra pessoa que não o autor do material.
+OUTRO = UTILIZADOR_POR_PAPEL[Papel.DOCENTE]
+PDF = b"%PDF-1.7\nteste\n"
+
+
+def headers(utilizador: uuid.UUID = OUTRO) -> dict[str, str]:
+    return {"X-Dev-User-Id": str(utilizador)}
+
+
+def url(material_id: uuid.UUID | str) -> str:
+    return f"/api/v1/materiais/{material_id}/sugestoes"
+
+
+class FakeStorage:
+    async def upload(self, object_key, data, length, content_type, sha256=None) -> None:
+        data.read()
+
+    async def delete(self, object_key) -> None:
+        pass
+
+
+@pytest.fixture(autouse=True)
+def storage():
+    app.dependency_overrides[get_armazenamento] = FakeStorage
+    yield
+    app.dependency_overrides.pop(get_armazenamento, None)
+
+
+@pytest.fixture
+async def material(
+    client: AsyncClient, session_factory: async_sessionmaker[AsyncSession]
+) -> uuid.UUID:
+    """Um material publicado pelo AUTOR."""
+    async with session_factory() as session:
+        uc = UnidadeCurricular(codigo="40337", nome="PEI")
+        session.add(uc)
+        await session.flush()
+        topico = Topico(uc_id=uc.id, nome="Requisitos", ordem=0)
+        session.add(topico)
+        await session.commit()
+        uc_id, topico_id = uc.id, topico.id
+
+    response = await client.post(
+        "/api/v1/materiais",
+        data={
+            "titulo": "Resumo de requisitos",
+            "categoria": "apontamentos",
+            "uc_id": str(uc_id),
+            "topico_id": str(topico_id),
+        },
+        files={"ficheiro": ("resumo.pdf", io.BytesIO(PDF), "application/pdf")},
+        headers=headers(AUTOR),
+    )
+    assert response.status_code == 201, response.text
+    return uuid.UUID(response.json()["id"])
+
+
+DADOS = {"titulo": "Corrigir a definição", "descricao": "A definição de RNF está incompleta."}
+
+
+# Critérios 1, 2, 3 e 5: a sugestão fica associada ao material, a quem a fez e à data.
+async def test_submete_sugestao(client: AsyncClient, material) -> None:
+    response = await client.post(url(material), data=DADOS, headers=headers())
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["material_id"] == str(material)
+    assert body["autor_id"] == str(OUTRO)
+    assert body["titulo"] == DADOS["titulo"]
+    assert body["descricao"] == DADOS["descricao"]
+    assert body["estado"] == "pendente"
+    assert body["submetida_em"]
+    assert body["anexo"] is None
+
+
+# Critério 4: ficheiro de apoio opcional.
+async def test_submete_sugestao_com_anexo(client: AsyncClient, material) -> None:
+    response = await client.post(
+        url(material),
+        data=DADOS,
+        files={"anexo": ("proposta.pdf", io.BytesIO(PDF), "application/pdf")},
+        headers=headers(),
+    )
+
+    assert response.status_code == 201, response.text
+    anexo = response.json()["anexo"]
+    assert anexo["nome_original"] == "proposta.pdf"
+    assert anexo["tipo"] == "application/pdf"
+
+
+# Critérios 6 e 7: submeter não altera o material nem cria versões.
+async def test_nao_altera_o_material(client: AsyncClient, material, session_factory) -> None:
+    await client.post(url(material), data=DADOS, headers=headers())
+
+    async with session_factory() as session:
+        guardado = await session.get(Material, material)
+        versoes = await session.scalar(
+            select(func.count()).where(VersaoMaterial.material_id == material)
+        )
+    assert guardado.titulo == "Resumo de requisitos"
+    assert versoes == 1
+
+
+async def test_recusa_sugestao_ao_proprio_material(client: AsyncClient, material) -> None:
+    response = await client.post(url(material), data=DADOS, headers=headers(AUTOR))
+    assert response.status_code == 403
+
+
+async def test_material_inexistente_devolve_404(client: AsyncClient) -> None:
+    response = await client.post(url(uuid.uuid4()), data=DADOS, headers=headers())
+    assert response.status_code == 404
+
+
+async def test_material_removido_devolve_409(
+    client: AsyncClient, material, session_factory
+) -> None:
+    async with session_factory() as session:
+        guardado = await session.get(Material, material)
+        guardado.estado = EstadoMaterial.REMOVIDO
+        await session.commit()
+
+    response = await client.post(url(material), data=DADOS, headers=headers())
+    assert response.status_code == 409
+
+
+async def test_anexo_com_formato_invalido_devolve_415(client: AsyncClient, material) -> None:
+    response = await client.post(
+        url(material),
+        data=DADOS,
+        files={"anexo": ("script.exe", io.BytesIO(b"MZ"), "application/octet-stream")},
+        headers=headers(),
+    )
+    assert response.status_code == 415
+
+
+@pytest.mark.parametrize("campo", ["titulo", "descricao"])
+async def test_campos_vazios_devolvem_422(client: AsyncClient, material, campo: str) -> None:
+    response = await client.post(url(material), data={**DADOS, campo: "   "}, headers=headers())
+    assert response.status_code == 422
+
+
+async def test_sem_autenticacao_devolve_401(client: AsyncClient, material) -> None:
+    response = await client.post(url(material), data=DADOS)
+    assert response.status_code == 401
