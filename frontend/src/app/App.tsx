@@ -1,26 +1,51 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { CursosAdminPage } from '../features/academic-structure/CursosAdminPage'
 import { NavegacaoPage } from '../features/academic-structure/NavegacaoPage'
 import { TopicosAdminPage } from '../features/academic-structure/TopicosAdminPage'
-import { DEV_ROLES, getDevRole, setDevRole, type DevRole } from '../services/api/client'
+import { getUtilizadorAtual, type Papel } from '../features/utilizadores/api'
+import { UtilizadoresAdminPage } from '../features/utilizadores/UtilizadoresAdminPage'
+import { DEV_USERS, getDevUserId, setDevUserId } from '../services/api/client'
 
-type Secao = 'navegar' | 'cursos' | 'topicos'
+type Secao = 'navegar' | 'cursos' | 'topicos' | 'utilizadores'
 
-const SECOES: { id: Secao; label: string }[] = [
+type Sessao = { id: string | null; papeis: Papel[] }
+
+const SECOES: { id: Secao; label: string; soAdministrador?: boolean }[] = [
   { id: 'navegar', label: 'Navegar' },
   { id: 'cursos', label: 'Cursos' },
   { id: 'topicos', label: 'Tópicos' },
+  { id: 'utilizadores', label: 'Utilizadores', soAdministrador: true },
 ]
 
 export function App() {
-  const [role, setRole] = useState<DevRole>(getDevRole())
+  const [devUserId, setDevUser] = useState(getDevUserId())
+  const [sessao, setSessao] = useState<Sessao>({ id: null, papeis: [] })
   const [secao, setSecao] = useState<Secao>('navegar')
-  const canManage = role === 'administrador'
 
-  function changeRole(next: DevRole) {
-    setDevRole(next)
-    setRole(next)
+  // US-009: as permissões mostradas na interface vêm dos papéis guardados no servidor.
+  // O backend volta a verificar tudo; a interface só esconde o que o utilizador não pode usar.
+  useEffect(() => {
+    let active = true
+    getUtilizadorAtual()
+      .then((utilizador) => {
+        if (active) setSessao({ id: utilizador.id, papeis: utilizador.papeis ?? [] })
+      })
+      .catch(() => {
+        if (active) setSessao({ id: null, papeis: [] })
+      })
+    return () => {
+      active = false
+    }
+  }, [devUserId])
+
+  const canManage = sessao.papeis.includes('administrador')
+  const secoes = SECOES.filter((item) => !item.soAdministrador || canManage)
+  const secaoAtual = secoes.some((item) => item.id === secao) ? secao : 'navegar'
+
+  function changeUser(next: string) {
+    setDevUserId(next)
+    setDevUser(next)
   }
 
   return (
@@ -32,25 +57,25 @@ export function App() {
 
       {import.meta.env.DEV && (
         <aside className="dev-panel" aria-label="Opções de desenvolvimento">
-          <label htmlFor="dev-role">Papel simulado (só em desenvolvimento)</label>
-          <select id="dev-role" value={role} onChange={(event) => changeRole(event.target.value as DevRole)}>
-            {DEV_ROLES.map((option) => (
-              <option key={option} value={option}>
-                {option}
+          <label htmlFor="dev-user">Utilizador simulado (só em desenvolvimento)</label>
+          <select id="dev-user" value={devUserId} onChange={(event) => changeUser(event.target.value)}>
+            {DEV_USERS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.nome}
               </option>
             ))}
           </select>
         </aside>
       )}
 
-      <nav aria-label="Estrutura académica" className="section-nav">
+      <nav aria-label="Secções" className="section-nav">
         <ul>
-          {SECOES.map((item) => (
+          {secoes.map((item) => (
             <li key={item.id}>
               <button
                 type="button"
                 className="button"
-                aria-current={secao === item.id ? 'page' : undefined}
+                aria-current={secaoAtual === item.id ? 'page' : undefined}
                 onClick={() => setSecao(item.id)}
               >
                 {item.label}
@@ -60,10 +85,11 @@ export function App() {
         </ul>
       </nav>
 
-      {/* A key obriga a recarregar os dados com o novo papel. */}
-      {secao === 'navegar' && <NavegacaoPage key={role} />}
-      {secao === 'cursos' && <CursosAdminPage key={role} canManage={canManage} />}
-      {secao === 'topicos' && <TopicosAdminPage key={role} canManage={canManage} />}
+      {/* A key obriga a recarregar os dados quando muda o utilizador ou os seus papéis. */}
+      {secaoAtual === 'navegar' && <NavegacaoPage key={devUserId} />}
+      {secaoAtual === 'cursos' && <CursosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
+      {secaoAtual === 'topicos' && <TopicosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
+      {secaoAtual === 'utilizadores' && <UtilizadoresAdminPage key={devUserId} utilizadorAtualId={sessao.id} />}
     </main>
   )
 }

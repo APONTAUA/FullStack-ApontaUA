@@ -20,7 +20,10 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from backend.app.core.database import get_db_session  # noqa: E402
 from backend.app.core.db_base import Base  # noqa: E402
+from backend.app.core.papeis import Papel  # noqa: E402
 from backend.app.main import app  # noqa: E402
+from backend.app.modules.utilizadores.models import AtribuicaoPapel, Utilizador  # noqa: E402
+from backend.tests.apoio import AUTOR, UTILIZADOR_POR_PAPEL  # noqa: E402
 
 
 @pytest.fixture
@@ -43,7 +46,16 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 
 @pytest.fixture
 async def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
-    return async_sessionmaker(engine, expire_on_commit=False)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    # US-009: os papéis vêm da base de dados, por isso cada teste começa com um utilizador
+    # por papel e com o autor dos materiais (estudante).
+    async with factory() as session:
+        utilizadores = [*UTILIZADOR_POR_PAPEL.items(), (Papel.ESTUDANTE, AUTOR)]
+        for papel, utilizador_id in ((p, i) for p, i in utilizadores):
+            session.add(Utilizador(id=utilizador_id, nome_visivel=f"Teste {papel.value}"))
+            session.add(AtribuicaoPapel(utilizador_id=utilizador_id, papel=papel))
+        await session.commit()
+    return factory
 
 
 @pytest.fixture

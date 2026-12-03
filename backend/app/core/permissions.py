@@ -1,107 +1,107 @@
-"""Verificação provisória de papéis.
+"""Identificação do utilizador e verificação de permissões (US-009).
 
-A autenticação institucional (EPIC-01) e a gestão de papéis (EPIC-02) ainda não existem.
-Até lá, o papel é indicado no cabeçalho `X-Dev-Role`, apenas para desenvolvimento local.
-O cabeçalho só é aceite quando `APP_ENV` está definido explicitamente como `development`
-ou `test`. Se `APP_ENV` faltar (o valor por omissão em `config.py` é `development`) ou
-tiver outro valor, todos os pedidos são recusados, para que um deploy mal configurado
-não deixe as rotas protegidas abertas.
+Os papéis vêm da base de dados (`atribuicao_papel`) e são lidos em cada pedido, por isso uma
+alteração de papéis vale logo para a decisão seguinte (US-009, critério 6). A autenticação, a
+verificação institucional e a autorização são conceitos separados (critério 8): saber quem é o
+utilizador não lhe dá permissões, e a reputação nunca entra nesta decisão (critério 7).
 
-Quando a autenticação existir, basta substituir `get_current_role` pela leitura do
-utilizador autenticado e dos seus papéis; as rotas continuam a usar as mesmas dependências.
+A autenticação institucional (EPIC-01) ainda não existe. Até lá, o utilizador é indicado no
+cabeçalho `X-Dev-User-Id`, apenas quando `APP_ENV` está definido explicitamente como
+`development` ou `test`. Se `APP_ENV` faltar ou tiver outro valor, todos os pedidos são
+recusados, para que um deploy mal configurado não deixe as rotas protegidas abertas.
+
+Quando o login existir, basta que `get_current_user` obtenha o identificador interno a partir da
+sessão; as rotas continuam a usar as mesmas dependências.
 """
 
 import uuid
 from collections.abc import Awaitable, Callable
-from enum import StrEnum
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import Settings, settings
+from backend.app.core.database import get_db_session
+from backend.app.core.papeis import Papel
+from backend.app.modules.utilizadores.models import EstadoConta, Utilizador
 
-
-class Papel(StrEnum):
-    ESTUDANTE = "estudante"
-    DOCENTE = "docente"
-    REPRESENTANTE = "representante"
-    MODERADOR = "moderador"
-    ADMINISTRADOR = "administrador"
-
-
-DEV_ROLE_HEADER = "X-Dev-Role"
-
-
-def dev_roles_enabled(current: Settings) -> bool:
-    """O papel simulado só vale com APP_ENV explícito e de desenvolvimento ou teste."""
-    return "app_env" in current.model_fields_set and current.app_env in {"development", "test"}
-
-
-async def get_current_role(
-    x_dev_role: Annotated[str | None, Header(alias=DEV_ROLE_HEADER)] = None,
-) -> Papel:
-    if not dev_roles_enabled(settings):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication is not configured yet.",
-        )
-    if x_dev_role is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Missing {DEV_ROLE_HEADER} header (development only).",
-        )
-    try:
-        return Papel(x_dev_role.strip().lower())
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Unknown role in {DEV_ROLE_HEADER} header.",
-        ) from None
-
-
-CurrentRole = Annotated[Papel, Depends(get_current_role)]
+__all__ = [
+    "CurrentUser",
+    "CurrentUserId",
+    "DEV_USER_HEADER",
+    "Papel",
+    "UtilizadorAutenticado",
+    "dev_roles_enabled",
+    "get_current_user",
+    "require_roles",
+]
 
 DEV_USER_HEADER = "X-Dev-User-Id"
 
 
-async def get_current_user_id(
-    x_dev_user_id: Annotated[str | None, Header(alias=DEV_USER_HEADER)] = None,
-) -> uuid.UUID:
-    """Identificador interno provisório do utilizador (RN-048, US-007).
+@dataclass(frozen=True)
+class UtilizadorAutenticado:
+    id: uuid.UUID
+    papeis: frozenset[Papel]
 
-    Até existir a conta interna (EPIC-01), o UUID vem do cabeçalho `X-Dev-User-Id`, com as
-    mesmas regras do papel simulado. Quando houver login, esta função passa a devolver o
-    identificador interno do utilizador autenticado.
-    """
+    def tem_papel(self, *papeis: Papel) -> bool:
+        return not self.papeis.isdisjoint(papeis)
+
+
+def dev_roles_enabled(current: Settings) -> bool:
+    """O utilizador simulado só vale com APP_ENV explícito e de desenvolvimento ou teste."""
+    return "app_env" in current.model_fields_set and current.app_env in {"development", "test"}
+
+
+def _nao_autenticado(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
+
+
+async def get_current_user(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    x_dev_user_id: Annotated[str | None, Header(alias=DEV_USER_HEADER)] = None,
+) -> UtilizadorAutenticado:
     if not dev_roles_enabled(settings):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication is not configured yet.",
-        )
+        raise _nao_autenticado("Authentication is not configured yet.")
     if x_dev_user_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Missing {DEV_USER_HEADER} header (development only).",
-        )
+        raise _nao_autenticado(f"Missing {DEV_USER_HEADER} header (development only).")
     try:
-        return uuid.UUID(x_dev_user_id.strip())
+        utilizador_id = uuid.UUID(x_dev_user_id.strip())
     except ValueError:
+        raise _nao_autenticado(f"Invalid UUID in {DEV_USER_HEADER} header.") from None
+
+    utilizador = await session.get(Utilizador, utilizador_id)
+    if utilizador is None:
+        raise _nao_autenticado("Unknown user.")
+    if utilizador.estado_conta == EstadoConta.SUSPENSA:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid UUID in {DEV_USER_HEADER} header.",
-        ) from None
+            status_code=status.HTTP_403_FORBIDDEN, detail="The account is suspended."
+        )
+    return UtilizadorAutenticado(id=utilizador.id, papeis=frozenset(utilizador.papeis))
+
+
+CurrentUser = Annotated[UtilizadorAutenticado, Depends(get_current_user)]
+
+
+async def get_current_user_id(utilizador: CurrentUser) -> uuid.UUID:
+    """Identificador interno permanente do utilizador autenticado (RN-014, US-007)."""
+    return utilizador.id
 
 
 CurrentUserId = Annotated[uuid.UUID, Depends(get_current_user_id)]
 
 
-def require_roles(*allowed: Papel) -> Callable[[Papel], Awaitable[Papel]]:
-    async def dependency(role: CurrentRole) -> Papel:
-        if role not in allowed:
+def require_roles(*allowed: Papel) -> Callable[..., Awaitable[UtilizadorAutenticado]]:
+    """Só deixa passar quem tem pelo menos um dos papéis indicados (US-009, critérios 1 a 4)."""
+
+    async def dependency(utilizador: CurrentUser) -> UtilizadorAutenticado:
+        if not utilizador.tem_papel(*allowed):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to perform this action.",
             )
-        return role
+        return utilizador
 
     return dependency

@@ -5,10 +5,12 @@ import uuid
 import pytest
 from httpx import AsyncClient
 
+from backend.tests.apoio import como
+
 URL_ANOS = "/api/v1/anos-letivos"
 
-ADMIN = {"X-Dev-Role": "administrador"}
-ESTUDANTE = {"X-Dev-Role": "estudante"}
+ADMIN = como("administrador")
+ESTUDANTE = como("estudante")
 
 
 async def criar_ano(

@@ -8,10 +8,11 @@ from sqlalchemy import Column, ForeignKey, Table, Uuid, insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from backend.app.core.db_base import Base
+from backend.tests.apoio import como
 
 URL = "/api/v1/cursos"
-ADMIN = {"X-Dev-Role": "administrador"}
-ESTUDANTE = {"X-Dev-Role": "estudante"}
+ADMIN = como("administrador")
+ESTUDANTE = como("estudante")
 
 
 async def criar(client: AsyncClient, codigo: str = "8295", nome: str = "Eng. Informática") -> dict:

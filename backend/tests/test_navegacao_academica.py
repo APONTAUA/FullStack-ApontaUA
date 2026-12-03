@@ -16,13 +16,14 @@ from backend.app.modules.academic.models import (
 )
 from backend.app.modules.materials.models import EstadoMaterial, Material
 from backend.tests import test_materiais
+from backend.tests.apoio import como
 from backend.tests.test_materiais import FakeStorage, headers, publicar
 
 # Reutiliza as fixtures da US-022 (UC, tópicos e armazenamento falso).
 estrutura = test_materiais.estrutura
 storage = test_materiais.storage
 
-ESTUDANTE = {"X-Dev-Role": "estudante"}
+ESTUDANTE = como("estudante")
 
 
 @pytest.fixture

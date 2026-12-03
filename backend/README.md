@@ -37,19 +37,33 @@ vem das mesmas variáveis de ambiente da API; `alembic.ini` não guarda credenci
 
 `uv run --group test pytest` corre os testes com SQLite em memória, sem precisar de PostgreSQL.
 
-## Permissões provisórias
+## Utilizadores, papéis e permissões
 
-Enquanto a autenticação institucional (EPIC-01) e os papéis (EPIC-02) não existem,
-as rotas protegidas leem o papel do cabeçalho `X-Dev-Role` (por exemplo,
-`X-Dev-Role: administrador`). Isto só funciona com `APP_ENV` definido explicitamente
-como `development` ou `test` (o `.env.example` e o `compose.yaml` já o definem). Se
-`APP_ENV` faltar ou tiver outro valor, as rotas protegidas devolvem 401. A lógica está em
-`backend/app/core/permissions.py` e deve ser substituída quando a autenticação existir.
+Os utilizadores ficam na tabela `utilizador` e os papéis em `atribuicao_papel` (US-008). Um
+utilizador pode ter vários papéis; não existe papel de curador. Só administradores atribuem e
+revogam papéis, através de `/api/v1/utilizadores` e `/api/v1/utilizadores/{id}/papeis`.
 
-As rotas que precisam de saber quem é o utilizador, como publicar materiais, leem também o
-identificador interno do cabeçalho `X-Dev-User-Id` (um UUID), com as mesmas regras. O
-material guarda esse valor em `autor_id`; quando existir a tabela de utilizadores (EPIC-01),
-uma migração acrescenta a chave estrangeira `material.autor_id → utilizador.id`.
+As permissões são verificadas no backend em cada pedido, com os papéis lidos da base de dados
+(US-009), por isso uma alteração de papéis vale logo para o pedido seguinte. A lógica está em
+`backend/app/core/permissions.py` (`get_current_user` e `require_roles`).
+
+Enquanto a autenticação institucional (EPIC-01) não existe, o utilizador é indicado no cabeçalho
+`X-Dev-User-Id` (o UUID interno). Isto só funciona com `APP_ENV` definido explicitamente como
+`development` ou `test`; caso contrário, as rotas protegidas devolvem 401. Quando o login
+existir, só `get_current_user` muda.
+
+Utilizadores iniciais (depois de `alembic upgrade head`):
+
+```bash
+# Um utilizador simulado por papel, para o seletor do frontend (só em development)
+uv run python -m backend.app.modules.utilizadores.seed dev
+
+# Primeiro administrador num ambiente novo
+uv run python -m backend.app.modules.utilizadores.seed admin "Nome Visível" email@ua.pt
+```
+
+O material guarda o autor em `autor_id`. A chave estrangeira `material.autor_id → utilizador.id`
+fica para uma migração própria, depois de confirmar que os dados existentes têm autores válidos.
 
 ## Materiais
 
