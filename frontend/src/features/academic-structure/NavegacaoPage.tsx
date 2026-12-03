@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { ApiError } from '../../services/api/client'
+import { ApiError, getDevUserId } from '../../services/api/client'
 import {
   listAnosLetivos,
   listCursos,
@@ -15,6 +15,7 @@ import {
   type Topico,
   type UnidadeCurricular,
 } from './api'
+import { SugerirAlteracao } from '../suggestions/SugerirAlteracao'
 
 type Carregamento<T> = { data: T; loading: boolean; error: string | null }
 
@@ -297,6 +298,9 @@ export function NavegacaoPage() {
                     {formatarData(material.publicado_em)} · versão {material.versao_atual.numero} (
                     {material.versao_atual.ficheiro.nome_original})
                   </p>
+                  {material.autor_id !== getDevUserId() && (
+                    <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
+                  )}
                 </li>
               ))}
             </ul>

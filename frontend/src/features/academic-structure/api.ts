@@ -101,6 +101,7 @@ export type MaterialResumo = {
   origem: string
   ano_letivo: string | null
   publicado_em: string
+  autor_id: string | null
   versao_atual: {
     numero: number
     ficheiro: { nome_original: string; tipo: string; tamanho_bytes: number }
