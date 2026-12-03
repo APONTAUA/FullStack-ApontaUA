@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../services/api/client'
+import { BotaoDescarregar } from '../materiais/BotaoDescarregar'
 import {
   listAnosLetivos,
   listCursos,
@@ -297,6 +298,11 @@ export function NavegacaoPage() {
                     {formatarData(material.publicado_em)} · versão {material.versao_atual.numero} (
                     {material.versao_atual.ficheiro.nome_original})
                   </p>
+                  <BotaoDescarregar
+                    materialId={material.id}
+                    titulo={material.titulo}
+                    nomeFicheiro={material.versao_atual.ficheiro.nome_original}
+                  />
                 </li>
               ))}
             </ul>
