@@ -28,7 +28,17 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {})
   const url = String(input)
   const custom = override?.(url, init)
   if (custom) return custom
-  if (url.endsWith('/utilizadores')) return json(utilizadores)
+  if (/\/utilizadores(\?.*)?$/.test(url) && (init.method ?? 'GET') === 'GET') {
+    const q = new URL(url, 'http://localhost').searchParams.get('q')?.toLowerCase()
+    return json(q ? utilizadores.filter((u) => u.nome_visivel.toLowerCase().includes(q)) : utilizadores)
+  }
+  const estado = url.match(/\/utilizadores\/(\w+)\/estado$/)
+  if (estado && init.method === 'PATCH') {
+    const { estado_conta } = JSON.parse(String(init.body)) as { estado_conta: string }
+    const alvo = utilizadores.find((u) => u.id === estado[1])!
+    alvo.estado_conta = estado_conta
+    return json(alvo)
+  }
   const atribuir = url.match(/\/utilizadores\/(\w+)\/papeis$/)
   if (atribuir && init.method === 'POST') {
     const { papel } = JSON.parse(String(init.body)) as { papel: Papel }
@@ -125,5 +135,43 @@ describe('UtilizadoresAdminPage', () => {
     render(<UtilizadoresAdminPage utilizadorAtualId="u2" />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Só os administradores podem gerir utilizadores e papéis.')
+  })
+
+  it('pesquisa utilizadores por nome', async () => {
+    render(<UtilizadoresAdminPage utilizadorAtualId="admin" />)
+    await screen.findByRole('rowheader', { name: /Bruno/ })
+
+    fireEvent.change(screen.getByLabelText('Nome ou email'), { target: { value: 'bru' } })
+    fireEvent.change(screen.getByLabelText('Estado da conta'), { target: { value: 'ativa' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Pesquisar' }))
+
+    await vi.waitFor(() => expect(screen.queryByRole('rowheader', { name: /Ana/ })).not.toBeInTheDocument())
+    expect(screen.getByRole('rowheader', { name: /Bruno/ })).toBeInTheDocument()
+    const pedido = new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://localhost')
+    expect(pedido.searchParams.get('q')).toBe('bru')
+    expect(pedido.searchParams.get('estado_conta')).toBe('ativa')
+  })
+
+  it('suspende uma conta com motivo e volta a reativá-la', async () => {
+    render(<UtilizadoresAdminPage utilizadorAtualId="admin" />)
+    await screen.findByRole('rowheader', { name: /Bruno/ })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Suspender a conta de Bruno' }))
+    fireEvent.change(screen.getByLabelText('Motivo da suspensão de Bruno (opcional)'), { target: { value: 'Spam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar suspensão' }))
+
+    expect(await screen.findByText('Conta de Bruno suspensa.')).toBeInTheDocument()
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')!
+    expect(JSON.parse(String(patch[1]!.body))).toEqual({ estado_conta: 'suspensa', motivo: 'Spam' })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reativar a conta de Bruno' }))
+    expect(await screen.findByText('Conta de Bruno reativada.')).toBeInTheDocument()
+  })
+
+  it('não mostra a opção de o administrador se suspender a si próprio', async () => {
+    render(<UtilizadoresAdminPage utilizadorAtualId="admin" />)
+    await screen.findByRole('rowheader', { name: /Bruno/ })
+
+    expect(screen.queryByRole('button', { name: 'Suspender a conta de Ana Administradora' })).not.toBeInTheDocument()
   })
 })

@@ -21,10 +21,11 @@ function descreverOperacao(registo: RegistoAuditoria): string {
 }
 
 function descreverAlvo(registo: RegistoAuditoria): string {
-  const { utilizador, papel } = registo.detalhes
+  const { utilizador, papel, motivo } = registo.detalhes
   const partes: string[] = []
   if (typeof utilizador === 'string') partes.push(utilizador)
   if (typeof papel === 'string') partes.push(PAPEL_LABEL[papel as Papel] ?? papel)
+  if (typeof motivo === 'string') partes.push(`Motivo: ${motivo}`)
   return partes.length > 0 ? partes.join(' · ') : `${registo.entidade} ${registo.entidade_id ?? ''}`.trim()
 }
 
