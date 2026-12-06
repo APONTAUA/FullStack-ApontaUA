@@ -229,6 +229,23 @@ async def test_semestre_inexistente_devolve_404(
     assert response.status_code == 404
 
 URL_UNIDADES = "/api/v1/unidades-curriculares"
+URL_CURSOS = "/api/v1/cursos"
+
+
+async def criar_unidade(client: AsyncClient, codigo: str, nome: str) -> dict:
+    curso = await client.post(
+        URL_CURSOS,
+        json={"codigo": f"CURSO-{codigo}", "nome": "Curso de Teste"},
+        headers=ADMIN,
+    )
+    assert curso.status_code == 201, curso.text
+    unidade = await client.post(
+        URL_UNIDADES,
+        json={"codigo": codigo, "nome": nome, "curso_id": curso.json()["id"]},
+        headers=ADMIN,
+    )
+    assert unidade.status_code == 201, unidade.text
+    return unidade.json()
 
 
 async def test_associa_unidade_curricular_a_semestre(
@@ -237,17 +254,7 @@ async def test_associa_unidade_curricular_a_semestre(
     ano = await criar_ano(client)
     semestre = await criar_semestre(client, ano["id"])
 
-    unidade_response = await client.post(
-        URL_UNIDADES,
-        json={
-            "codigo": "US018-001",
-            "nome": "Programação",
-        },
-        headers=ADMIN,
-    )
-
-    assert unidade_response.status_code == 201, unidade_response.text
-    unidade = unidade_response.json()
+    unidade = await criar_unidade(client, "US018-001", "Programação")
 
     response = await client.post(
         f"{URL_SEMESTRES}/{semestre['id']}/unidades-curriculares",
@@ -269,17 +276,7 @@ async def test_lista_unidades_curriculares_do_semestre(
     ano = await criar_ano(client)
     semestre = await criar_semestre(client, ano["id"])
 
-    response = await client.post(
-        URL_UNIDADES,
-        json={
-            "codigo": "US018-002",
-            "nome": "Bases de Dados",
-        },
-        headers=ADMIN,
-    )
-
-    assert response.status_code == 201, response.text
-    unidade = response.json()
+    unidade = await criar_unidade(client, "US018-002", "Bases de Dados")
 
     associacao = await client.post(
         f"{URL_SEMESTRES}/{semestre['id']}/unidades-curriculares",
@@ -308,17 +305,7 @@ async def test_rejeita_associacao_duplicada(
     ano = await criar_ano(client)
     semestre = await criar_semestre(client, ano["id"])
 
-    response = await client.post(
-        URL_UNIDADES,
-        json={
-            "codigo": "US018-003",
-            "nome": "Redes de Computadores",
-        },
-        headers=ADMIN,
-    )
-
-    assert response.status_code == 201, response.text
-    unidade = response.json()
+    unidade = await criar_unidade(client, "US018-003", "Redes de Computadores")
 
     url = f"{URL_SEMESTRES}/{semestre['id']}/unidades-curriculares"
 
@@ -339,16 +326,7 @@ async def test_remove_associacao_unidade_semestre(
     ano = await criar_ano(client)
     semestre = await criar_semestre(client, ano["id"])
 
-    response = await client.post(
-        URL_UNIDADES,
-        json={
-            "codigo": "US018-004",
-            "nome": "Sistemas Operativos",
-        },
-        headers=ADMIN,
-    )
-    assert response.status_code == 201, response.text
-    unidade = response.json()
+    unidade = await criar_unidade(client, "US018-004", "Sistemas Operativos")
 
     url = f"{URL_SEMESTRES}/{semestre['id']}/unidades-curriculares"
 
@@ -373,6 +351,37 @@ async def test_remove_associacao_unidade_semestre(
     lista = await client.get(url, headers=ESTUDANTE)
     assert lista.status_code == 200
     assert lista.json() == []
+
+
+async def test_nao_remove_uc_ou_curso_com_associacoes_academicas(
+    client: AsyncClient,
+) -> None:
+    ano = await criar_ano(client)
+    semestre = await criar_semestre(client, ano["id"])
+    unidade = await criar_unidade(client, "US018-RESTRICT", "UC com período")
+
+    associacao = await client.post(
+        f"{URL_SEMESTRES}/{semestre['id']}/unidades-curriculares",
+        json={
+            "unidade_curricular_id": unidade["id"],
+            "semestre_id": semestre["id"],
+        },
+        headers=ADMIN,
+    )
+    assert associacao.status_code == 201, associacao.text
+
+    remover_unidade = await client.delete(
+        f"{URL_UNIDADES}/{unidade['id']}",
+        headers=ADMIN,
+    )
+    remover_curso = await client.delete(
+        f"{URL_CURSOS}/{unidade['curso_id']}",
+        headers=ADMIN,
+    )
+
+    assert remover_unidade.status_code == 409
+    assert remover_curso.status_code == 409
+    assert (await client.get(f"{URL_UNIDADES}/{unidade['id']}", headers=ADMIN)).status_code == 200
 
 @pytest.mark.parametrize(
     "method,url,payload",
@@ -438,16 +447,7 @@ async def test_consulta_periodos_de_unidade_curricular(
     ano = await criar_ano(client)
     semestre = await criar_semestre(client, ano["id"])
 
-    resposta_unidade = await client.post(
-        URL_UNIDADES,
-        json={
-            "codigo": "US018-PER",
-            "nome": "Computação Distribuída",
-        },
-        headers=ADMIN,
-    )
-    assert resposta_unidade.status_code == 201, resposta_unidade.text
-    unidade = resposta_unidade.json()
+    unidade = await criar_unidade(client, "US018-PER", "Computação Distribuída")
 
     resposta_associacao = await client.post(
         f"{URL_SEMESTRES}/{semestre['id']}/unidades-curriculares",

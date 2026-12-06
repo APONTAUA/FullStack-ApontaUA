@@ -61,7 +61,16 @@ def _nao_autenticado(detail: str) -> HTTPException:
 
 async def get_current_user(
     session: Annotated[AsyncSession, Depends(get_db_session)],
-    x_dev_user_id: Annotated[str | None, Header(alias=DEV_USER_HEADER)] = None,
+    x_dev_user_id: Annotated[
+        str | None,
+        Header(
+            alias=DEV_USER_HEADER,
+            description=(
+                "UUID do utilizador de teste/desenvolvimento. Só é aceite com APP_ENV=development "
+                "ou test; não é autenticação institucional."
+            ),
+        ),
+    ] = None,
 ) -> UtilizadorAutenticado:
     if not dev_roles_enabled(settings):
         raise _nao_autenticado("Authentication is not configured yet.")
