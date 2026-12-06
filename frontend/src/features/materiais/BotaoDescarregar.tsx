@@ -11,7 +11,6 @@ type Props = {
 
 function describeError(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 401) return 'Tens de iniciar sessão para descarregar materiais.'
     if (error.status === 404) return 'Este ficheiro já não está disponível.'
     if (error.status === 503) return 'O armazenamento de ficheiros está indisponível. Tenta mais tarde.'
   }

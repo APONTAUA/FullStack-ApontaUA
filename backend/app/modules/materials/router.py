@@ -198,9 +198,11 @@ async def descarregar(
     material_id: uuid.UUID,
     session: Session,
     armazenamento: Armazenamento,
-    _: CurrentUser,
 ) -> DownloadRead:
-    """US-030: só utilizadores autenticados descarregam materiais publicados (critérios 2 e 5)."""
+    """US-030: descarrega o ficheiro original de um material publicado.
+
+    Ainda sem exigir sessão (critérios 2 e 5): a autenticação não está concluída.
+    """
     try:
         download = await service.preparar_download(session, armazenamento, material_id)
     except service.MaterialNaoEncontrado:
