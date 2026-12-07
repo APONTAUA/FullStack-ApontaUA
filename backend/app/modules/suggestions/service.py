@@ -27,6 +27,10 @@ class SugestaoAoProprioMaterial(Exception):
     pass
 
 
+class MaterialSemAutor(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class Submissao:
     sugestao: Sugestao
@@ -48,6 +52,9 @@ async def submeter_sugestao(
         raise MaterialNaoEncontrado
     if material.estado == EstadoMaterial.REMOVIDO:
         raise MaterialRemovido
+    # Sem autor (conta apagada), ninguém pode decidir a sugestão (RN-083).
+    if material.autor_id is None:
+        raise MaterialSemAutor
     # RN-081: só se sugere em materiais de outras pessoas.
     if material.autor_id == autor_id:
         raise SugestaoAoProprioMaterial

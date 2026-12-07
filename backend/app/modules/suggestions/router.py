@@ -35,6 +35,10 @@ ERROS_SUGESTAO = {
         status.HTTP_403_FORBIDDEN,
         "You cannot suggest changes to your own material.",
     ),
+    service.MaterialSemAutor: (
+        status.HTTP_409_CONFLICT,
+        "This material has no author to review suggestions.",
+    ),
     materials_service.FormatoNaoSuportado: ERROS[materials_service.FormatoNaoSuportado],
     materials_service.FicheiroVazio: ERROS[materials_service.FicheiroVazio],
     materials_service.FicheiroDemasiadoGrande: ERROS[materials_service.FicheiroDemasiadoGrande],

@@ -141,6 +141,18 @@ async def test_material_removido_devolve_409(
     assert response.status_code == 409
 
 
+async def test_material_sem_autor_devolve_409(
+    client: AsyncClient, material, session_factory
+) -> None:
+    async with session_factory() as session:
+        guardado = await session.get(Material, material)
+        guardado.autor_id = None
+        await session.commit()
+
+    response = await client.post(url(material), data=DADOS, headers=headers())
+    assert response.status_code == 409
+
+
 async def test_anexo_com_formato_invalido_devolve_415(client: AsyncClient, material) -> None:
     response = await client.post(
         url(material),

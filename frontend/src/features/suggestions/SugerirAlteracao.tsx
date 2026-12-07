@@ -10,7 +10,7 @@ function describeError(error: unknown): string {
     if (error.status === 401) return 'Tens de iniciar sessão para sugerir alterações.'
     if (error.status === 403) return 'Não podes sugerir alterações a um material teu.'
     if (error.status === 404) return 'Este material já não existe.'
-    if (error.status === 409) return 'Este material foi removido.'
+    if (error.status === 409) return 'Este material já não aceita sugestões.'
     if (error.status === 413) return 'O anexo é demasiado grande.'
     if (error.status === 415) return 'O formato do anexo não é aceite.'
     if (error.status === 422) return 'Verifica os campos: o título e a descrição são obrigatórios.'
