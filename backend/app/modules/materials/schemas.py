@@ -25,7 +25,21 @@ ANO_LETIVO = re.compile(r"^(\d{4})/(\d{4})$")
 class MaterialCreate(BaseModel):
     """Metadados enviados com o ficheiro (formulário multipart)."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [
+                {
+                    "titulo": "Resumo de requisitos",
+                    "descricao": "Capítulos 1 a 3",
+                    "categoria": "apontamentos",
+                    "uc_id": "550e8400-e29b-41d4-a716-446655440030",
+                    "topico_id": "550e8400-e29b-41d4-a716-446655440031",
+                    "ano_letivo": "2026/2027",
+                }
+            ]
+        },
+    )
 
     titulo: Titulo
     descricao: Descricao | None = None
@@ -87,6 +101,58 @@ class MaterialRead(BaseModel):
     autor_id: uuid.UUID | None
     publicado_em: datetime
     versao_atual: VersaoRead
+
+
+class FicheiroResumoRead(BaseModel):
+    nome_original: str
+    tipo: str
+    tamanho_bytes: int
+
+
+class VersaoResumoRead(BaseModel):
+    numero: int
+    ficheiro: FicheiroResumoRead
+
+
+class MaterialResumoRead(BaseModel):
+    """Campos necessários para navegar pelos materiais de um tópico."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "id": "550e8400-e29b-41d4-a716-446655440032",
+                    "titulo": "Resumo de requisitos",
+                    "descricao": "Capítulos 1 a 3",
+                    "categoria": "apontamentos",
+                    "origem": "comunidade",
+                    "ano_letivo": "2026/2027",
+                    "uc_id": "550e8400-e29b-41d4-a716-446655440030",
+                    "topico_id": "550e8400-e29b-41d4-a716-446655440031",
+                    "publicado_em": "2026-11-20T10:00:00Z",
+                    "versao_atual": {
+                        "numero": 1,
+                        "ficheiro": {
+                            "nome_original": "resumo.pdf",
+                            "tipo": "application/pdf",
+                            "tamanho_bytes": 24576,
+                        },
+                    },
+                }
+            ]
+        }
+    )
+
+    id: uuid.UUID
+    titulo: str
+    descricao: str | None
+    categoria: CategoriaMaterial
+    origem: OrigemMaterial
+    ano_letivo: str | None
+    uc_id: uuid.UUID
+    topico_id: uuid.UUID
+    publicado_em: datetime
+    versao_atual: VersaoResumoRead
 
 
 class DownloadRead(BaseModel):

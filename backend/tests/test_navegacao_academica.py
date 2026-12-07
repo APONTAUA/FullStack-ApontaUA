@@ -44,14 +44,19 @@ async def cursos(session_factory: async_sessionmaker[AsyncSession]) -> dict[str,
         tqs = UnidadeCurricular(
             codigo="40533", nome="Testes e Qualidade de Software", curso_id=mei.id
         )
+        segura = UnidadeCurricular(
+            codigo="40600", nome="Segurança Informática", curso_id=lei.id
+        )
         sem_curso = UnidadeCurricular(codigo="49999", nome="UC sem curso")
         ano = AnoLetivo(ano_inicio=2026, ano_fim=2027)
-        session.add_all([pei, ies, tqs, sem_curso, ano])
+        outro_ano = AnoLetivo(ano_inicio=2027, ano_fim=2028)
+        session.add_all([pei, ies, tqs, segura, sem_curso, ano, outro_ano])
         await session.flush()
 
         primeiro = Semestre(numero=1, ano_letivo_id=ano.id)
         segundo = Semestre(numero=2, ano_letivo_id=ano.id)
-        session.add_all([primeiro, segundo])
+        outro_ano_semestre = Semestre(numero=1, ano_letivo_id=outro_ano.id)
+        session.add_all([primeiro, segundo, outro_ano_semestre])
         await session.flush()
 
         session.add_all(
@@ -59,6 +64,10 @@ async def cursos(session_factory: async_sessionmaker[AsyncSession]) -> dict[str,
                 UnidadeCurricularPeriodo(unidade_curricular_id=pei.id, semestre_id=primeiro.id),
                 UnidadeCurricularPeriodo(unidade_curricular_id=tqs.id, semestre_id=primeiro.id),
                 UnidadeCurricularPeriodo(unidade_curricular_id=ies.id, semestre_id=segundo.id),
+                UnidadeCurricularPeriodo(
+                    unidade_curricular_id=segura.id,
+                    semestre_id=outro_ano_semestre.id,
+                ),
             ]
         )
         await session.commit()
@@ -68,8 +77,12 @@ async def cursos(session_factory: async_sessionmaker[AsyncSession]) -> dict[str,
             "pei": pei.id,
             "ies": ies.id,
             "tqs": tqs.id,
+            "segura": segura.id,
+            "ano": ano.id,
+            "outro_ano": outro_ano.id,
             "primeiro": primeiro.id,
             "segundo": segundo.id,
+            "outro_ano_semestre": outro_ano_semestre.id,
         }
 
 
@@ -82,7 +95,11 @@ async def test_lista_as_ucs_do_curso(client: AsyncClient, cursos) -> None:
     response = await client.get(unidades_url(cursos["lei"]), headers=ESTUDANTE)
 
     assert response.status_code == 200, response.text
-    assert [uc["id"] for uc in response.json()] == [str(cursos["ies"]), str(cursos["pei"])]
+    assert [uc["id"] for uc in response.json()] == [
+        str(cursos["ies"]),
+        str(cursos["pei"]),
+        str(cursos["segura"]),
+    ]
     assert {uc["curso_id"] for uc in response.json()} == {str(cursos["lei"])}
 
 
@@ -97,6 +114,34 @@ async def test_filtra_as_ucs_por_semestre(client: AsyncClient, cursos) -> None:
     assert response.status_code == 200, response.text
     # A TQS também é lecionada no 1.º semestre, mas pertence a outro curso.
     assert [uc["id"] for uc in response.json()] == [str(cursos["pei"])]
+
+
+async def test_filtra_as_ucs_por_ano_letivo(client: AsyncClient, cursos) -> None:
+    response = await client.get(
+        unidades_url(cursos["lei"]),
+        params={"ano_letivo_id": str(cursos["ano"])},
+        headers=ESTUDANTE,
+    )
+
+    assert response.status_code == 200, response.text
+    assert {uc["id"] for uc in response.json()} == {
+        str(cursos["pei"]),
+        str(cursos["ies"]),
+    }
+
+
+async def test_filtra_as_ucs_por_ano_letivo_e_semestre(client: AsyncClient, cursos) -> None:
+    response = await client.get(
+        unidades_url(cursos["lei"]),
+        params={
+            "ano_letivo_id": str(cursos["ano"]),
+            "semestre_id": str(cursos["segundo"]),
+        },
+        headers=ESTUDANTE,
+    )
+
+    assert response.status_code == 200, response.text
+    assert [uc["id"] for uc in response.json()] == [str(cursos["ies"])]
 
 
 async def test_curso_sem_ucs_devolve_lista_vazia(
@@ -120,6 +165,15 @@ async def test_curso_inexistente_devolve_404(client: AsyncClient) -> None:
 async def test_semestre_inexistente_devolve_404(client: AsyncClient, cursos) -> None:
     response = await client.get(
         unidades_url(cursos["lei"]), params={"semestre_id": str(uuid.uuid4())}, headers=ESTUDANTE
+    )
+    assert response.status_code == 404
+
+
+async def test_ano_letivo_inexistente_devolve_404(client: AsyncClient, cursos) -> None:
+    response = await client.get(
+        unidades_url(cursos["lei"]),
+        params={"ano_letivo_id": str(uuid.uuid4())},
+        headers=ESTUDANTE,
     )
     assert response.status_code == 404
 
@@ -156,6 +210,19 @@ async def test_lista_os_materiais_do_topico(
     assert {m["topico_id"] for m in body} == {str(estrutura["topico"])}
     assert {m["uc_id"] for m in body} == {str(estrutura["uc"])}
     assert body[0]["versao_atual"]["numero"] == 1
+    assert "autor_id" not in body[0]
+    assert "sha256" not in body[0]["versao_atual"]["ficheiro"]
+
+
+async def test_lista_materiais_do_topico_exige_autenticacao(
+    client: AsyncClient, estrutura
+) -> None:
+    response = await client.get(
+        MATERIAIS_URL,
+        params={"topico_id": str(estrutura["topico"])},
+    )
+
+    assert response.status_code == 401
 
 
 # Critério 7: materiais removidos não aparecem.
