@@ -22,6 +22,8 @@ class Operacao(StrEnum):
     PAPEL_REVOGADO = "papel_revogado"
     CONTA_SUSPENSA = "conta_suspensa"
     CONTA_REATIVADA = "conta_reativada"
+    REPRESENTANTE_ATRIBUIDO = "representante_atribuido"
+    REPRESENTANTE_REMOVIDO = "representante_removido"
 
 
 class Entidade(StrEnum):

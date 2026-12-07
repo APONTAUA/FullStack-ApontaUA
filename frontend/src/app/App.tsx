@@ -6,10 +6,11 @@ import { NavegacaoPage } from '../features/academic-structure/NavegacaoPage'
 import { TopicosAdminPage } from '../features/academic-structure/TopicosAdminPage'
 import { ContribuicoesPage } from '../features/contributions/ContribuicoesPage'
 import { getUtilizadorAtual, type Papel } from '../features/utilizadores/api'
+import { RepresentantesAdminPage } from '../features/representantes/RepresentantesAdminPage'
 import { UtilizadoresAdminPage } from '../features/utilizadores/UtilizadoresAdminPage'
 import { DEV_USERS, getDevUserId, setDevUserId } from '../services/api/client'
 
-type Secao = 'navegar' | 'cursos' | 'topicos' | 'utilizadores' | 'contribuicoes' | 'auditoria'
+type Secao = 'navegar' | 'cursos' | 'topicos' | 'utilizadores' | 'contribuicoes' | 'auditoria' | 'representantes'
 
 type Sessao = { id: string | null; papeis: Papel[] }
 
@@ -19,6 +20,7 @@ const SECOES: { id: Secao; label: string; soAdministrador?: boolean }[] = [
   { id: 'topicos', label: 'Tópicos' },
   { id: 'contribuicoes', label: 'Contribuições' },
   { id: 'utilizadores', label: 'Utilizadores', soAdministrador: true },
+  { id: 'representantes', label: 'Representantes', soAdministrador: true },
   { id: 'auditoria', label: 'Auditoria', soAdministrador: true },
 ]
 
@@ -94,6 +96,7 @@ export function App() {
       {secaoAtual === 'cursos' && <CursosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
       {secaoAtual === 'topicos' && <TopicosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
       {secaoAtual === 'contribuicoes' && <ContribuicoesPage key={devUserId} />}
+      {secaoAtual === 'representantes' && <RepresentantesAdminPage key={devUserId} />}
       {secaoAtual === 'auditoria' && <AuditoriaPage key={devUserId} />}
       {secaoAtual === 'utilizadores' && <UtilizadoresAdminPage key={devUserId} utilizadorAtualId={sessao.id} />}
     </main>

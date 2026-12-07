@@ -11,6 +11,7 @@ from backend.app.modules.auditoria.router import router as auditoria_router
 from backend.app.modules.contributions.router import router as contributions_router
 from backend.app.modules.health.router import router as health_router
 from backend.app.modules.materials.router import router as materials_router
+from backend.app.modules.representantes.router import router as representantes_router
 from backend.app.modules.utilizadores.router import router as utilizadores_router
 
 api_router = APIRouter()
@@ -24,5 +25,6 @@ api_router.include_router(materials_router, tags=["materials"])
 api_router.include_router(utilizadores_router, tags=["utilizadores"])
 api_router.include_router(contributions_router, tags=["contributions"])
 api_router.include_router(auditoria_router, tags=["auditoria"])
+api_router.include_router(representantes_router, tags=["utilizadores"])
 
 

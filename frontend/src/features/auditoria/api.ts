@@ -1,6 +1,6 @@
 import { apiRequest } from '../../services/api/client'
 
-export const OPERACOES = ['papel_atribuido', 'papel_revogado', 'conta_suspensa', 'conta_reativada'] as const
+export const OPERACOES = ['papel_atribuido', 'papel_revogado', 'conta_suspensa', 'conta_reativada', 'representante_atribuido', 'representante_removido'] as const
 export type Operacao = (typeof OPERACOES)[number]
 
 export const OPERACAO_LABEL: Record<Operacao, string> = {
@@ -8,6 +8,8 @@ export const OPERACAO_LABEL: Record<Operacao, string> = {
   papel_revogado: 'Papel revogado',
   conta_suspensa: 'Conta suspensa',
   conta_reativada: 'Conta reativada',
+  representante_atribuido: 'Representante nomeado',
+  representante_removido: 'Representante removido',
 }
 
 export type RegistoAuditoria = {
