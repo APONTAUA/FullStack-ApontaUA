@@ -1,0 +1,181 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { UnidadeCurricular } from '../academic-structure/api'
+import { PesquisaPage } from './PesquisaPage'
+import type { MaterialPesquisa } from './api'
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+const PEI: UnidadeCurricular = {
+  id: 'uc1',
+  codigo: '40337',
+  nome: 'Projeto em Engenharia Informática',
+}
+
+const IES: UnidadeCurricular = {
+  id: 'uc2',
+  codigo: '40384',
+  nome: 'Engenharia de Software',
+}
+
+const MATERIAIS: MaterialPesquisa[] = [
+  {
+    id: 'm1',
+    titulo: 'Algoritmos distribuídos',
+    descricao: 'Resumo de algoritmos',
+    categoria: 'apontamentos',
+    origem: 'comunidade',
+    ano_letivo: '2026/2027',
+    uc_id: 'uc1',
+    topico_id: 't1',
+    autor_id: null,
+    publicado_em: '2026-11-20T10:00:00Z',
+  },
+  {
+    id: 'm2',
+    titulo: 'Algoritmos e redes',
+    descricao: null,
+    categoria: 'exercicios',
+    origem: 'comunidade',
+    ano_letivo: '2026/2027',
+    uc_id: 'uc2',
+    topico_id: 't2',
+    autor_id: null,
+    publicado_em: '2026-11-21T10:00:00Z',
+  },
+  {
+    id: 'm3',
+    titulo: 'Sistemas operativos',
+    descricao: null,
+    categoria: 'apontamentos',
+    origem: 'comunidade',
+    ano_letivo: '2026/2027',
+    uc_id: 'uc2',
+    topico_id: 't2',
+    autor_id: null,
+    publicado_em: '2026-11-22T10:00:00Z',
+  },
+]
+
+let consultas: URL[]
+let falharPesquisa: boolean
+
+const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const url = new URL(String(input), 'http://localhost')
+
+  if (url.pathname.endsWith('/unidades-curriculares')) {
+    return json([PEI, IES])
+  }
+
+  if (url.pathname.endsWith('/materiais/pesquisa')) {
+    consultas.push(url)
+
+    if (falharPesquisa) {
+      return json({ detail: 'Erro interno' }, 500)
+    }
+
+    const q = (url.searchParams.get('q') ?? '').toLowerCase()
+    const ucId = url.searchParams.get('uc_id')
+
+    return json(
+      MATERIAIS.filter(
+        (material) =>
+          material.titulo.toLowerCase().includes(q) &&
+          (!ucId || material.uc_id === ucId),
+      ),
+    )
+  }
+
+  return json({ detail: 'not found' }, 404)
+})
+
+beforeEach(() => {
+  consultas = []
+  falharPesquisa = false
+  fetchMock.mockClear()
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+function escreverPesquisa(termo: string) {
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Palavras-chave' }), {
+    target: { value: termo },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Pesquisar' }))
+}
+
+describe('PesquisaPage — US-034', () => {
+  it('pesquisa materiais por palavra-chave sem filtro de UC', async () => {
+    render(<PesquisaPage />)
+
+    escreverPesquisa('algoritmos')
+
+    expect(await screen.findByText('Algoritmos distribuídos')).toBeInTheDocument()
+    expect(screen.getByText('Algoritmos e redes')).toBeInTheDocument()
+    expect(screen.queryByText('Sistemas operativos')).not.toBeInTheDocument()
+
+    expect(consultas[0].searchParams.get('q')).toBe('algoritmos')
+    expect(consultas[0].searchParams.has('uc_id')).toBe(false)
+  })
+
+  it('combina a pesquisa com a UC e permite remover o filtro', async () => {
+    render(<PesquisaPage />)
+
+    await screen.findByRole('option', { name: /Engenharia de Software/ })
+
+    fireEvent.change(screen.getByLabelText('Unidade curricular (opcional)'), {
+      target: { value: 'uc2' },
+    })
+
+    escreverPesquisa('algoritmos')
+
+    expect(await screen.findByText('Algoritmos e redes')).toBeInTheDocument()
+    expect(screen.queryByText('Algoritmos distribuídos')).not.toBeInTheDocument()
+
+    expect(consultas[0].searchParams.get('q')).toBe('algoritmos')
+    expect(consultas[0].searchParams.get('uc_id')).toBe('uc2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover filtro' }))
+
+    expect(await screen.findByText('Algoritmos distribuídos')).toBeInTheDocument()
+    expect(screen.getByText('Algoritmos e redes')).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(consultas).toHaveLength(2)
+    })
+
+    expect(consultas[1].searchParams.get('q')).toBe('algoritmos')
+    expect(consultas[1].searchParams.has('uc_id')).toBe(false)
+  })
+
+  it('informa quando não existem resultados', async () => {
+    render(<PesquisaPage />)
+
+    escreverPesquisa('palavra-inexistente')
+
+    expect(
+      await screen.findByText('Não foram encontrados materiais para esta pesquisa.'),
+    ).toBeInTheDocument()
+  })
+
+  it('mostra um erro quando a pesquisa falha', async () => {
+    falharPesquisa = true
+    render(<PesquisaPage />)
+
+    escreverPesquisa('algoritmos')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível contactar o servidor.',
+    )
+  })
+})

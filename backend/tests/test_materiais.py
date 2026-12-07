@@ -93,7 +93,9 @@ def ficheiro(nome: str = "resumo.pdf", conteudo: bytes = PDF, tipo: str = "appli
 
 async def publicar(client: AsyncClient, estrutura, *, h=None, files=None, **extra):
     return await client.post(
-        URL, data=form(estrutura, **extra), files=files or ficheiro(),
+        URL,
+        data=form(estrutura, **extra),
+        files=files or ficheiro(),
         headers=headers() if h is None else h,
     )
 
@@ -777,3 +779,105 @@ async def test_consultar_material_removido_devolve_404(
 
     assert resposta.status_code == 404
     assert resposta.json()["detail"] == "Material not found."
+
+
+# --- US-034 — Filtrar pesquisa por unidade curricular ---
+
+
+async def test_pesquisa_filtrada_por_unidade_curricular(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+) -> None:
+    primeiro = await publicar(
+        client,
+        estrutura,
+        titulo="Algoritmos distribuidos",
+    )
+
+    segundo = await publicar(
+        client,
+        estrutura,
+        titulo="Algoritmos e redes",
+        uc_id=str(estrutura["outra_uc"]),
+        topico_id=str(estrutura["topico_outra"]),
+    )
+
+    terceiro = await publicar(
+        client,
+        estrutura,
+        titulo="Sistemas operativos",
+        uc_id=str(estrutura["outra_uc"]),
+        topico_id=str(estrutura["topico_outra"]),
+    )
+
+    assert all(resposta.status_code == 201 for resposta in (primeiro, segundo, terceiro))
+
+    url = f"{URL}/pesquisa"
+
+    sem_filtro = await client.get(
+        url,
+        params={"q": "algoritmos"},
+        headers=headers(),
+    )
+    assert sem_filtro.status_code == 200
+    assert {item["id"] for item in sem_filtro.json()} == {
+        primeiro.json()["id"],
+        segundo.json()["id"],
+    }
+
+    com_filtro = await client.get(
+        url,
+        params={
+            "q": "algoritmos",
+            "uc_id": str(estrutura["outra_uc"]),
+        },
+        headers=headers(),
+    )
+    assert com_filtro.status_code == 200, com_filtro.text
+    assert [item["id"] for item in com_filtro.json()] == [segundo.json()["id"]]
+
+    filtro_removido = await client.get(
+        url,
+        params={"q": "algoritmos"},
+        headers=headers(),
+    )
+    assert filtro_removido.status_code == 200
+    assert {item["id"] for item in filtro_removido.json()} == {
+        primeiro.json()["id"],
+        segundo.json()["id"],
+    }
+
+
+async def test_pesquisa_rejeita_uc_id_invalido(
+    client: AsyncClient,
+) -> None:
+    resposta = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "algoritmos", "uc_id": "invalido"},
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 422
+
+
+async def test_pesquisa_com_uc_inexistente(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+) -> None:
+    publicado = await publicar(
+        client,
+        estrutura,
+        titulo="Algoritmos distribuidos",
+    )
+    assert publicado.status_code == 201
+
+    resposta = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "algoritmos", "uc_id": str(uuid.uuid4())},
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    assert resposta.json() == []
