@@ -3,11 +3,12 @@ import { useEffect, useState } from 'react'
 import { CursosAdminPage } from '../features/academic-structure/CursosAdminPage'
 import { NavegacaoPage } from '../features/academic-structure/NavegacaoPage'
 import { TopicosAdminPage } from '../features/academic-structure/TopicosAdminPage'
+import { ContribuicoesPage } from '../features/contributions/ContribuicoesPage'
 import { getUtilizadorAtual, type Papel } from '../features/utilizadores/api'
 import { UtilizadoresAdminPage } from '../features/utilizadores/UtilizadoresAdminPage'
 import { DEV_USERS, getDevUserId, setDevUserId } from '../services/api/client'
 
-type Secao = 'navegar' | 'cursos' | 'topicos' | 'utilizadores'
+type Secao = 'navegar' | 'cursos' | 'topicos' | 'utilizadores' | 'contribuicoes'
 
 type Sessao = { id: string | null; papeis: Papel[] }
 
@@ -15,6 +16,7 @@ const SECOES: { id: Secao; label: string; soAdministrador?: boolean }[] = [
   { id: 'navegar', label: 'Navegar' },
   { id: 'cursos', label: 'Cursos' },
   { id: 'topicos', label: 'Tópicos' },
+  { id: 'contribuicoes', label: 'Contribuições' },
   { id: 'utilizadores', label: 'Utilizadores', soAdministrador: true },
 ]
 
@@ -89,6 +91,7 @@ export function App() {
       {secaoAtual === 'navegar' && <NavegacaoPage key={devUserId} />}
       {secaoAtual === 'cursos' && <CursosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
       {secaoAtual === 'topicos' && <TopicosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
+      {secaoAtual === 'contribuicoes' && <ContribuicoesPage key={devUserId} />}
       {secaoAtual === 'utilizadores' && <UtilizadoresAdminPage key={devUserId} utilizadorAtualId={sessao.id} />}
     </main>
   )
