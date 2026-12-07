@@ -30,6 +30,7 @@ from backend.app.modules.materials.schemas import (
     VersaoResumoRead,
 )
 from backend.app.modules.storage.service import ObjectStorage
+from backend.app.modules.suggestions.regras import pode_sugerir
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +231,7 @@ async def listar_por_topico(
         Query(description="Tópico cujos materiais publicados serão listados."),
     ],
     session: Session,
-    _: CurrentUser,
+    utilizador: CurrentUser,
 ) -> list[MaterialResumoRead]:
     """US-021: acesso às notas de estudo de um tópico a partir da navegação académica."""
     try:
@@ -238,10 +239,10 @@ async def listar_por_topico(
     except service.TopicoNaoEncontrado:
         codigo, mensagem = ERROS[service.TopicoNaoEncontrado]
         raise HTTPException(status_code=codigo, detail=mensagem) from None
-    return [_para_resumo(publicacao) for publicacao in publicacoes]
+    return [_para_resumo(publicacao, utilizador.id) for publicacao in publicacoes]
 
 
-def _para_resumo(publicacao: service.Publicacao) -> MaterialResumoRead:
+def _para_resumo(publicacao: service.Publicacao, utilizador_id: uuid.UUID) -> MaterialResumoRead:
     material, versao, ficheiro = publicacao.material, publicacao.versao, publicacao.ficheiro
     return MaterialResumoRead(
         id=material.id,
@@ -261,6 +262,7 @@ def _para_resumo(publicacao: service.Publicacao) -> MaterialResumoRead:
                 tamanho_bytes=ficheiro.size_bytes,
             ),
         ),
+        pode_sugerir=pode_sugerir(material, utilizador_id),
     )
 
 

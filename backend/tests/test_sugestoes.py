@@ -172,3 +172,35 @@ async def test_campos_vazios_devolvem_422(client: AsyncClient, material, campo: 
 async def test_sem_autenticacao_devolve_401(client: AsyncClient, material) -> None:
     response = await client.post(url(material), data=DADOS)
     assert response.status_code == 401
+
+
+async def pode_sugerir_na_lista(
+    client: AsyncClient, session_factory, material: uuid.UUID, utilizador: uuid.UUID
+) -> bool:
+    async with session_factory() as session:
+        topico_id = (await session.get(Material, material)).topico_id
+    response = await client.get(
+        "/api/v1/materiais", params={"topico_id": str(topico_id)}, headers=headers(utilizador)
+    )
+    assert response.status_code == 200, response.text
+    [item] = response.json()
+    return item["pode_sugerir"]
+
+
+# A navegação mostra o botão só a quem pode sugerir (pedido da revisão do #147).
+async def test_lista_indica_quem_pode_sugerir(
+    client: AsyncClient, material, session_factory
+) -> None:
+    assert await pode_sugerir_na_lista(client, session_factory, material, OUTRO) is True
+    assert await pode_sugerir_na_lista(client, session_factory, material, AUTOR) is False
+
+
+async def test_lista_sem_autor_nao_permite_sugerir(
+    client: AsyncClient, material, session_factory
+) -> None:
+    async with session_factory() as session:
+        guardado = await session.get(Material, material)
+        guardado.autor_id = None
+        await session.commit()
+
+    assert await pode_sugerir_na_lista(client, session_factory, material, OUTRO) is False

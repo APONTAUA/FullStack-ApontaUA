@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { ApiError, getDevUserId } from '../../services/api/client'
+import { ApiError } from '../../services/api/client'
 import { BotaoDescarregar } from '../materiais/BotaoDescarregar'
 import {
   listAnosLetivos,
@@ -304,7 +304,7 @@ export function NavegacaoPage() {
                     titulo={material.titulo}
                     nomeFicheiro={material.versao_atual.ficheiro.nome_original}
                   />
-                  {material.autor_id !== getDevUserId() && (
+                  {material.pode_sugerir && (
                     <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
                   )}
                 </li>

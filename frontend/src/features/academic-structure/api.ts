@@ -103,7 +103,7 @@ export type MaterialResumo = {
   uc_id: string
   topico_id: string
   publicado_em: string
-  autor_id: string | null
+  pode_sugerir: boolean
   versao_atual: {
     numero: number
     ficheiro: { nome_original: string; tipo: string; tamanho_bytes: number }
