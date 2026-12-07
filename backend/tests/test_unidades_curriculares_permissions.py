@@ -11,6 +11,7 @@ from backend.app.core.db_base import Base
 from backend.tests.apoio import como
 
 URL = "/api/v1/unidades-curriculares"
+CURSOS_URL = "/api/v1/cursos"
 
 ESTUDANTE = como("estudante")
 
@@ -18,7 +19,11 @@ ESTUDANTE = como("estudante")
 async def test_estudante_nao_pode_criar_unidade_curricular(client: AsyncClient) -> None:
     response = await client.post(
         URL,
-        json={"codigo": "TEST-001", "nome": "Unidade Curricular de Teste"},
+        json={
+            "codigo": "TEST-001",
+            "nome": "Unidade Curricular de Teste",
+            "curso_id": str(uuid.uuid4()),
+        },
         headers=ESTUDANTE,
     )
 
@@ -71,11 +76,28 @@ async def test_sem_papel_devolve_401(client: AsyncClient, method: str) -> None:
 ADMIN = como("administrador")
 
 
+async def criar_unidade(client: AsyncClient, codigo: str, nome: str) -> dict:
+    curso = await client.post(
+        CURSOS_URL,
+        json={"codigo": f"CURSO-{codigo}", "nome": "Curso de Teste"},
+        headers=ADMIN,
+    )
+    assert curso.status_code == 201, curso.text
+    unidade = await client.post(
+        URL,
+        json={"codigo": codigo, "nome": nome, "curso_id": curso.json()["id"]},
+        headers=ADMIN,
+    )
+    assert unidade.status_code == 201, unidade.text
+    return unidade.json()
+
+
 @pytest.mark.parametrize(
     "payload",
     [
         {"codigo": "", "nome": "Matemática"},
         {"codigo": "MAT", "nome": "   "},
+        {"codigo": "MAT", "nome": "Matemática"},
         {"nome": "Matemática"},
         {"codigo": "MAT"},
         {"codigo": "MAT", "nome": "Matemática", "extra": "invalido"},
@@ -89,14 +111,8 @@ async def test_rejeita_dados_invalidos_na_criacao(client: AsyncClient, payload: 
 
 @pytest.mark.parametrize("campo", ["codigo", "nome"])
 async def test_rejeita_null_na_atualizacao(client: AsyncClient, campo: str) -> None:
-    response = await client.post(
-        URL,
-        json={"codigo": "TEST-NULL", "nome": "Unidade de Teste"},
-        headers=ADMIN,
-    )
-    assert response.status_code == 201, response.text
-
-    unidade_id = response.json()["id"]
+    unidade = await criar_unidade(client, "TEST-NULL", "Unidade de Teste")
+    unidade_id = unidade["id"]
 
     response = await client.patch(
         f"{URL}/{unidade_id}",
@@ -108,14 +124,21 @@ async def test_rejeita_null_na_atualizacao(client: AsyncClient, campo: str) -> N
 
 
 async def test_rejeita_codigo_duplicado_na_criacao(client: AsyncClient) -> None:
-    dados = {"codigo": "UC-DUP-001", "nome": "Unidade Original"}
-
-    primeira = await client.post(URL, json=dados, headers=ADMIN)
-    assert primeira.status_code == 201, primeira.text
+    await criar_unidade(client, "UC-DUP-001", "Unidade Original")
+    curso = await client.post(
+        CURSOS_URL,
+        json={"codigo": "CURSO-DUP-2", "nome": "Outro Curso"},
+        headers=ADMIN,
+    )
+    assert curso.status_code == 201, curso.text
 
     segunda = await client.post(
         URL,
-        json={"codigo": "UC-DUP-001", "nome": "Outra Unidade"},
+        json={
+            "codigo": "UC-DUP-001",
+            "nome": "Outra Unidade",
+            "curso_id": curso.json()["id"],
+        },
         headers=ADMIN,
     )
 
@@ -123,21 +146,9 @@ async def test_rejeita_codigo_duplicado_na_criacao(client: AsyncClient) -> None:
 
 
 async def test_rejeita_codigo_duplicado_na_atualizacao(client: AsyncClient) -> None:
-    primeira = await client.post(
-        URL,
-        json={"codigo": "UC-001", "nome": "Primeira Unidade"},
-        headers=ADMIN,
-    )
-    assert primeira.status_code == 201, primeira.text
-
-    segunda = await client.post(
-        URL,
-        json={"codigo": "UC-002", "nome": "Segunda Unidade"},
-        headers=ADMIN,
-    )
-    assert segunda.status_code == 201, segunda.text
-
-    unidade_id = segunda.json()["id"]
+    await criar_unidade(client, "UC-001", "Primeira Unidade")
+    segunda = await criar_unidade(client, "UC-002", "Segunda Unidade")
+    unidade_id = segunda["id"]
 
     response = await client.patch(
         f"{URL}/{unidade_id}",
@@ -188,13 +199,8 @@ async def test_nao_remove_unidade_curricular_com_associacoes(
         async with engine.begin() as connection:
             await connection.run_sync(ligacao.create)
 
-        response = await client.post(
-            URL,
-            json={"codigo": "UC-ASSOC-001", "nome": "Unidade com Associação"},
-            headers=ADMIN,
-        )
-        assert response.status_code == 201, response.text
-        unidade_id = response.json()["id"]
+        unidade = await criar_unidade(client, "UC-ASSOC-001", "Unidade com Associação")
+        unidade_id = unidade["id"]
 
         async with session_factory() as session:
             await session.execute(insert(ligacao).values(unidade_id=uuid.UUID(unidade_id)))

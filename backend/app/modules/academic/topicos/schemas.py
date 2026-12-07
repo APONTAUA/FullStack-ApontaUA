@@ -18,7 +18,12 @@ def _vazio_para_none(value: str | None) -> str | None:
 
 
 class TopicoCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [{"nome": "Requisitos", "descricao": "Levantamento e análise"}]
+        },
+    )
 
     nome: Nome
     descricao: Descricao | None = None
@@ -46,7 +51,20 @@ class TopicoOrdem(BaseModel):
 
 
 class TopicoRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(
+        from_attributes=True,
+        json_schema_extra={
+            "examples": [
+                {
+                    "id": "550e8400-e29b-41d4-a716-446655440050",
+                    "uc_id": "550e8400-e29b-41d4-a716-446655440040",
+                    "nome": "Requisitos",
+                    "descricao": "Levantamento e análise",
+                    "ordem": 1,
+                }
+            ]
+        },
+    )
 
     id: uuid.UUID
     uc_id: uuid.UUID
