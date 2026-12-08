@@ -138,6 +138,7 @@ class MaterialResumoRead(BaseModel):
                             "tamanho_bytes": 24576,
                         },
                     },
+                    "pode_sugerir": True,
                 }
             ]
         }
@@ -153,6 +154,8 @@ class MaterialResumoRead(BaseModel):
     topico_id: uuid.UUID
     publicado_em: datetime
     versao_atual: VersaoResumoRead
+    # Calculado para o utilizador autenticado (US-045): mostra ou esconde «Sugerir alteração».
+    pode_sugerir: bool
 
 
 class DownloadRead(BaseModel):

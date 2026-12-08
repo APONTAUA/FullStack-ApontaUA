@@ -16,6 +16,7 @@ import {
   type Topico,
   type UnidadeCurricular,
 } from './api'
+import { SugerirAlteracao } from '../suggestions/SugerirAlteracao'
 
 type Carregamento<T> = { data: T; loading: boolean; error: string | null }
 
@@ -303,6 +304,9 @@ export function NavegacaoPage() {
                     titulo={material.titulo}
                     nomeFicheiro={material.versao_atual.ficheiro.nome_original}
                   />
+                  {material.pode_sugerir && (
+                    <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
+                  )}
                 </li>
               ))}
             </ul>
