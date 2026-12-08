@@ -153,3 +153,14 @@ class MaterialResumoRead(BaseModel):
     topico_id: uuid.UUID
     publicado_em: datetime
     versao_atual: VersaoResumoRead
+
+
+class DownloadRead(BaseModel):
+    """URL temporário para descarregar o ficheiro original (US-030)."""
+
+    url: str
+    expira_em: datetime
+    nome_original: str
+    tipo: str
+    tamanho_bytes: int
+    sha256: str
