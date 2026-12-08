@@ -49,6 +49,18 @@ class FakeStorage:
     async def delete(self, object_key) -> None:
         self.deleted.append(object_key)
 
+    async def exists(self, object_key) -> bool:
+        return object_key in self.uploads
+
+    async def presigned_download(self, object_key, expires, *, file_name=None, content_type=None):
+        self.presigned = {
+            "key": object_key,
+            "expires": expires,
+            "nome": file_name,
+            "tipo": content_type,
+        }
+        return f"https://ficheiros.example/{object_key}?assinatura=x"
+
 
 @pytest.fixture
 def storage() -> FakeStorage:

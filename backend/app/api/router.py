@@ -7,6 +7,7 @@ from backend.app.modules.academic.router import (
 )
 from backend.app.modules.academic.router import router as academic_router
 from backend.app.modules.academic.topicos.router import router as topicos_router
+from backend.app.modules.auditoria.router import router as auditoria_router
 from backend.app.modules.contributions.router import router as contributions_router
 from backend.app.modules.health.router import router as health_router
 from backend.app.modules.materials.router import router as materials_router
@@ -22,3 +23,4 @@ api_router.include_router(topicos_router, tags=["academic"])
 api_router.include_router(materials_router, tags=["materials"])
 api_router.include_router(utilizadores_router, tags=["utilizadores"])
 api_router.include_router(contributions_router, tags=["contributions"])
+api_router.include_router(auditoria_router, tags=["auditoria"])
