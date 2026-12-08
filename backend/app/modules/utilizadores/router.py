@@ -46,10 +46,12 @@ async def atribuir_papel(
     utilizador_id: uuid.UUID,
     dados: AtribuicaoPapelCreate,
     session: Session,
-    _: Administrador,
+    administrador: Administrador,
 ) -> UtilizadorRead:
     try:
-        utilizador = await service.atribuir_papel(session, utilizador_id, dados.papel)
+        utilizador = await service.atribuir_papel(
+            session, utilizador_id, dados.papel, administrador.id
+        )
     except service.UtilizadorNaoEncontrado:
         raise NOT_FOUND from None
     except service.PapelJaAtribuido:
