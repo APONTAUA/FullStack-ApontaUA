@@ -12,7 +12,7 @@ from backend.app.modules.academic.models import Curso, UnidadeCurricular
 from backend.app.modules.auditoria import service as auditoria
 from backend.app.modules.auditoria.models import Entidade, Operacao
 from backend.app.modules.representantes.models import AmbitoRepresentante
-from backend.app.modules.utilizadores.models import AtribuicaoPapel, Utilizador
+from backend.app.modules.utilizadores.models import AtribuicaoPapel, EstadoConta, Utilizador
 
 
 class UtilizadorNaoEncontrado(Exception):
@@ -20,6 +20,10 @@ class UtilizadorNaoEncontrado(Exception):
 
 
 class AlvoNaoEncontrado(Exception):
+    pass
+
+
+class ContaSuspensa(Exception):
     pass
 
 
@@ -90,6 +94,8 @@ async def atribuir(
     utilizador = await session.get(Utilizador, utilizador_id)
     if utilizador is None:
         raise UtilizadorNaoEncontrado
+    if utilizador.estado_conta == EstadoConta.SUSPENSA:
+        raise ContaSuspensa
     if curso_id is not None and await session.get(Curso, curso_id) is None:
         raise AlvoNaoEncontrado
     if (
@@ -132,8 +138,7 @@ async def remover(session: AsyncSession, ambito_id: uuid.UUID, responsavel_id: u
     ambito = await session.get(AmbitoRepresentante, ambito_id)
     if ambito is None:
         raise AmbitoNaoEncontrado
-    utilizador = await session.get(Utilizador, ambito.utilizador_id)
-    assert utilizador is not None
+    utilizador = await session.get_one(Utilizador, ambito.utilizador_id)
     _registar(
         session, Operacao.REPRESENTANTE_REMOVIDO, utilizador, responsavel_id, _detalhes(ambito)
     )

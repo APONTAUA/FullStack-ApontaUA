@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.core.papeis import Papel
 from backend.app.modules.academic.models import Curso, UnidadeCurricular
-from backend.app.modules.utilizadores.models import Utilizador
+from backend.app.modules.utilizadores.models import EstadoConta, Utilizador
 from backend.tests.apoio import UTILIZADOR_POR_PAPEL, como
 
 URL = "/api/v1/representantes"
@@ -106,6 +106,18 @@ async def test_alvos_inexistentes_devolvem_404(client: AsyncClient, dados) -> No
     assert (await nomear(client, dados["rita"], curso_id=uuid.uuid4())).status_code == 404
     sem_uc = await nomear(client, dados["rita"], unidade_curricular_id=uuid.uuid4())
     assert sem_uc.status_code == 404
+    assert await papeis(client, dados["rita"]) == []
+
+
+async def test_conta_suspensa_nao_pode_ser_nomeada(
+    client: AsyncClient, dados, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with session_factory() as session:
+        rita = await session.get_one(Utilizador, dados["rita"])
+        rita.estado_conta = EstadoConta.SUSPENSA
+        await session.commit()
+
+    assert (await nomear(client, dados["rita"], curso_id=dados["curso"])).status_code == 409
     assert await papeis(client, dados["rita"]) == []
 
 

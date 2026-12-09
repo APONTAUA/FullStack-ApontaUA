@@ -1,7 +1,7 @@
 """Cria a tabela ambito_representante (US-011).
 
 Revision ID: 0010_create_ambito_representante
-Revises: 0009_create_registo_auditoria
+Revises: 0009_create_sugestao
 """
 
 from collections.abc import Sequence
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0010_create_ambito_representante"
-down_revision: str | None = "0009_create_registo_auditoria"
+down_revision: str | None = "0009_create_sugestao"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

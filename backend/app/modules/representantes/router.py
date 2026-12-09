@@ -56,6 +56,10 @@ async def atribuir(dados: AmbitoCreate, session: Session, admin: Administrador) 
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "Degree programme or course unit not found."
         ) from None
+    except service.ContaSuspensa:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A suspended account cannot be a representative."
+        ) from None
     except service.AmbitoJaAtribuido:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "The user already represents this scope."
