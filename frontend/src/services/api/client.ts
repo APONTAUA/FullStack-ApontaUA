@@ -49,13 +49,15 @@ function errorMessage(payload: unknown, fallback: string): string {
 
 export async function apiRequest<T>(path: string, { method = 'GET', body }: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // Com FormData (ficheiros), é o browser que define o Content-Type multipart.
+  const formData = body instanceof FormData
+  if (body !== undefined && !formData) headers['Content-Type'] = 'application/json'
   if (import.meta.env.DEV) headers['X-Dev-User-Id'] = devUserId
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : formData ? body : JSON.stringify(body),
   })
 
   if (response.status === 204) return undefined as T

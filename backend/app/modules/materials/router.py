@@ -27,10 +27,12 @@ from backend.app.modules.materials.schemas import (
     MaterialRead,
     MaterialResumoRead,
     MaterialSearchRead,
+    MaterialUpdate,
     VersaoRead,
     VersaoResumoRead,
 )
 from backend.app.modules.storage.service import ObjectStorage
+from backend.app.modules.suggestions.regras import pode_sugerir
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +176,54 @@ ERROS_ASSOCIACAO = {
 
 
 @router.patch(
+    "/{material_id}",
+    response_model=MaterialRead,
+    summary="Atualiza os metadados de um material da comunidade",
+    description=(
+        "O autor pode alterar parcialmente título, descrição, categoria e ano letivo. "
+        "Campos omitidos permanecem iguais; descrição e ano letivo podem ser limpos com null. "
+        "Autoria, origem, data de publicação, ficheiro, versões e associação académica não são "
+        "editáveis nesta operação. Para mover um material, use /associacao."
+    ),
+    responses={
+        403: error_response(
+            "Só o autor pode editar os metadados.", "Only the author can edit metadata."
+        ),
+        404: NOT_FOUND_RESPONSE,
+        409: error_response("O material foi removido.", "The material has been removed."),
+        422: unprocessable_response(
+            "Os metadados são inválidos ou o ano letivo não existe.",
+            "The metadata or academic year is invalid.",
+        ),
+    },
+)
+async def atualizar_metadados(
+    material_id: uuid.UUID,
+    dados: MaterialUpdate,
+    utilizador: CurrentUser,
+    session: Session,
+) -> MaterialRead:
+    try:
+        publicacao = await service.atualizar_metadados(
+            session, material_id, dados, utilizador.id
+        )
+    except service.SemPermissao:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the author can edit metadata.",
+        ) from None
+    except tuple(ERROS_ASSOCIACAO) as erro:
+        codigo, mensagem = ERROS_ASSOCIACAO[type(erro)]
+        raise HTTPException(status_code=codigo, detail=mensagem) from None
+    except service.AnoLetivoNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Academic year not found.",
+        ) from None
+    return _para_leitura(publicacao)
+
+
+@router.patch(
     "/{material_id}/associacao",
     response_model=MaterialRead,
     summary="Muda a unidade curricular e o tópico de um material",
@@ -283,7 +333,7 @@ async def listar_por_topico(
         Query(description="Tópico cujos materiais publicados serão listados."),
     ],
     session: Session,
-    _: CurrentUser,
+    utilizador: CurrentUser,
 ) -> list[MaterialResumoRead]:
     """US-021: acesso às notas de estudo de um tópico a partir da navegação académica."""
     try:
@@ -291,10 +341,10 @@ async def listar_por_topico(
     except service.TopicoNaoEncontrado:
         codigo, mensagem = ERROS[service.TopicoNaoEncontrado]
         raise HTTPException(status_code=codigo, detail=mensagem) from None
-    return [_para_resumo(publicacao) for publicacao in publicacoes]
+    return [_para_resumo(publicacao, utilizador.id) for publicacao in publicacoes]
 
 
-def _para_resumo(publicacao: service.Publicacao) -> MaterialResumoRead:
+def _para_resumo(publicacao: service.Publicacao, utilizador_id: uuid.UUID) -> MaterialResumoRead:
     material, versao, ficheiro = publicacao.material, publicacao.versao, publicacao.ficheiro
     return MaterialResumoRead(
         id=material.id,
@@ -314,6 +364,8 @@ def _para_resumo(publicacao: service.Publicacao) -> MaterialResumoRead:
                 tamanho_bytes=ficheiro.size_bytes,
             ),
         ),
+        pode_sugerir=pode_sugerir(material, utilizador_id),
+        pode_editar_metadados=service.pode_editar_metadados(material, utilizador_id),
     )
 
 
