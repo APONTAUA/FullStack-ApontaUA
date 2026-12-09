@@ -1,0 +1,209 @@
+import { useEffect, useState } from 'react'
+
+import {
+  listUnidadesCurriculares,
+  type UnidadeCurricular,
+} from '../academic-structure/api'
+import { ApiError } from '../../services/api/client'
+import { pesquisarMateriais, type MaterialPesquisa } from './api'
+
+type Pesquisa = { q: string; ucId: string }
+
+type Resultado = {
+  chave: string
+  materiais?: MaterialPesquisa[]
+  erro?: string
+}
+
+const CATEGORIAS: Record<string, string> = {
+  apontamentos: 'Apontamentos',
+  apresentacao: 'Apresentação',
+  exercicios: 'Exercícios',
+  exame: 'Exame',
+  solucoes: 'Soluções',
+  outro: 'Outro',
+}
+
+function mensagemErro(erro: unknown): string {
+  if (erro instanceof ApiError && erro.status === 401) {
+    return 'Tens de iniciar sessão para pesquisar materiais.'
+  }
+  return 'Não foi possível contactar o servidor. Tenta novamente.'
+}
+
+function formatarData(data: string): string {
+  return new Date(data).toLocaleDateString('pt-PT')
+}
+
+export function PesquisaPage() {
+  const [termo, setTermo] = useState('')
+  const [ucId, setUcId] = useState('')
+  const [unidades, setUnidades] = useState<UnidadeCurricular[]>([])
+  const [unidadesLoading, setUnidadesLoading] = useState(true)
+  const [unidadesErro, setUnidadesErro] = useState<string | null>(null)
+  const [pesquisa, setPesquisa] = useState<Pesquisa | null>(null)
+  const [resultado, setResultado] = useState<Resultado | null>(null)
+
+  useEffect(() => {
+    let ativo = true
+
+    listUnidadesCurriculares()
+      .then((dados) => {
+        if (ativo) setUnidades(dados)
+      })
+      .catch((erro: unknown) => {
+        if (ativo) setUnidadesErro(mensagemErro(erro))
+      })
+      .finally(() => {
+        if (ativo) setUnidadesLoading(false)
+      })
+
+    return () => {
+      ativo = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!pesquisa) return
+
+    let ativo = true
+    const chave = JSON.stringify(pesquisa)
+
+    pesquisarMateriais(pesquisa.q, pesquisa.ucId || undefined)
+      .then((materiais) => {
+        if (ativo) setResultado({ chave, materiais })
+      })
+      .catch((erro: unknown) => {
+        if (ativo) setResultado({ chave, erro: mensagemErro(erro) })
+      })
+
+    return () => {
+      ativo = false
+    }
+  }, [pesquisa])
+
+  function alterarFiltro(novoUcId: string) {
+    setUcId(novoUcId)
+
+    setPesquisa((anterior) =>
+      anterior ? { ...anterior, ucId: novoUcId } : null,
+    )
+  }
+
+  function submeterPesquisa(evento: React.SubmitEvent<HTMLFormElement>) {
+    evento.preventDefault()
+    const q = termo.trim()
+    if (!q) return
+
+    setPesquisa({ q, ucId })
+  }
+
+  const chaveAtual = pesquisa ? JSON.stringify(pesquisa) : null
+  const resultadoAtual = resultado?.chave === chaveAtual ? resultado : null
+  const aPesquisar = pesquisa !== null && resultadoAtual === null
+
+  return (
+    <section className="card" aria-labelledby="pesquisa-titulo">
+      <h2 id="pesquisa-titulo">Pesquisar materiais</h2>
+      <p className="section-intro">
+        Pesquisa materiais académicos e filtra os resultados por unidade curricular.
+      </p>
+
+      <form onSubmit={submeterPesquisa}>
+        <div className="field">
+          <label htmlFor="pesquisa-termo">Palavras-chave</label>
+          <input
+            id="pesquisa-termo"
+            type="search"
+            value={termo}
+            onChange={(evento) => setTermo(evento.target.value)}
+            placeholder="Ex.: algoritmos distribuídos"
+            maxLength={200}
+            required
+          />
+        </div>
+
+        <div className="field uc-select">
+          <label htmlFor="pesquisa-uc">Unidade curricular (opcional)</label>
+          <select
+            id="pesquisa-uc"
+            value={ucId}
+            onChange={(evento) => alterarFiltro(evento.target.value)}
+            disabled={unidadesLoading || unidadesErro !== null}
+          >
+            <option value="">Todas as unidades curriculares</option>
+            {unidades.map((uc) => (
+              <option key={uc.id} value={uc.id}>
+                {uc.nome} ({uc.codigo})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {unidadesLoading && <p>A carregar unidades curriculares…</p>}
+        {unidadesErro && (
+          <p className="status status-error" role="alert">
+            {unidadesErro}
+          </p>
+        )}
+
+        {ucId && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => alterarFiltro('')}
+          >
+            Remover filtro
+          </button>
+        )}
+
+        <button type="submit" className="button">
+          Pesquisar
+        </button>
+      </form>
+
+      <section className="subsection" aria-labelledby="pesquisa-resultados">
+        <h3 id="pesquisa-resultados">Resultados</h3>
+
+        <div aria-live="polite">
+          {!pesquisa && <p>Introduz palavras-chave para pesquisar.</p>}
+          {aPesquisar && <p>A pesquisar materiais…</p>}
+
+          {resultadoAtual?.erro && (
+            <p className="status status-error" role="alert">
+              {resultadoAtual.erro}
+            </p>
+          )}
+
+          {resultadoAtual?.materiais?.length === 0 && (
+            <p>Não foram encontrados materiais para esta pesquisa.</p>
+          )}
+
+          {resultadoAtual?.materiais && resultadoAtual.materiais.length > 0 && (
+            <>
+              <p>{resultadoAtual.materiais.length} resultado(s) apresentado(s).</p>
+              <ul className="nav-list">
+                {resultadoAtual.materiais.map((material) => {
+                  const uc = unidades.find((item) => item.id === material.uc_id)
+
+                  return (
+                    <li key={material.id} className="material-item">
+                      <strong>{material.titulo}</strong>
+                      {material.descricao && <p>{material.descricao}</p>}
+                      <p className="material-meta">
+                        {CATEGORIAS[material.categoria] ?? material.categoria}
+                        {uc && ` · ${uc.nome}`}
+                        {material.ano_letivo && ` · ${material.ano_letivo}`}
+                        {' · '}publicado a {formatarData(material.publicado_em)}
+                      </p>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      </section>
+    </section>
+  )
+}

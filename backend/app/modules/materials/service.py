@@ -256,7 +256,12 @@ async def alterar_associacao(
 
 
 async def pesquisar_materiais(
-    session: AsyncSession, pesquisa: str, *, limit: int = 20, offset: int = 0
+    session: AsyncSession,
+    pesquisa: str,
+    *,
+    uc_id: uuid.UUID | None = None,
+    limit: int = 20,
+    offset: int = 0,
 ) -> list[tuple[Material, uuid.UUID]]:
     """Pesquisa materiais publicados por título ou descrição (US-032)."""
 
@@ -272,6 +277,9 @@ async def pesquisar_materiais(
             Material.titulo.ilike(padrao, escape="\\")
             | Material.descricao.ilike(padrao, escape="\\")
         )
+
+    if uc_id is not None:
+        condicoes.append(Topico.uc_id == uc_id)
 
     consulta = (
         select(Material, Topico.uc_id)

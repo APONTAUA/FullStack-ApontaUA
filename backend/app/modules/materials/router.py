@@ -274,10 +274,13 @@ async def alterar_associacao(
 async def pesquisar(
     q: Annotated[str, Query(min_length=1, max_length=200)],
     session: Session,
+    uc_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[MaterialSearchRead]:
-    resultados = await service.pesquisar_materiais(session, q, limit=limit, offset=offset)
+    resultados = await service.pesquisar_materiais(
+        session, q, uc_id=uc_id, limit=limit, offset=offset
+    )
 
     return [
         MaterialSearchRead(
