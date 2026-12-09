@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.papeis import Papel
 from backend.app.modules.auditoria import service as auditoria
 from backend.app.modules.auditoria.models import Entidade, Operacao
+from backend.app.modules.representantes import service as representantes
 from backend.app.modules.utilizadores.models import AtribuicaoPapel, EstadoConta, Utilizador
 
 
@@ -126,6 +127,9 @@ async def revogar_papel(
         raise PapelNaoAtribuido
     if papel == Papel.ADMINISTRADOR and utilizador.id == responsavel_id:
         raise AutoRevogacaoAdministrador
+    if papel == Papel.REPRESENTANTE:
+        # US-011/US-012: sem o papel, os cursos e UC atribuídos deixam de fazer sentido.
+        await representantes.remover_todos(session, utilizador, responsavel_id)
     await session.delete(atribuicao)
     _registar_papel(session, Operacao.PAPEL_REVOGADO, utilizador, papel, responsavel_id)
     await session.commit()
