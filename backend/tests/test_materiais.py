@@ -24,9 +24,10 @@ from backend.app.modules.materials.models import (
 from backend.app.modules.materials.router import get_armazenamento
 from backend.app.modules.storage.models import StoredFile
 from backend.tests.apoio import AUTOR, como
+from backend.tests.apoio_formatos import formatos_validos
 
 URL = "/api/v1/materiais"
-PDF = b"%PDF-1.7\nconteudo de teste\n"
+PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
 
 
 def headers(papel: str = "estudante", autor: uuid.UUID | str | None = AUTOR) -> dict[str, str]:
@@ -246,28 +247,56 @@ async def test_rejeita_formato_nao_suportado(
     assert storage.uploads == {}
 
 
-@pytest.mark.parametrize(
-    ("nome", "tipo"),
-    [
-        ("NOTAS.PDF", "application/pdf"),
-        ("apontamentos.md", "text/markdown"),
-        (
-            "slides.pptx",
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        ),
-        ("folha.xls", "application/vnd.ms-excel"),
-        ("quadro.jpeg", "image/jpeg"),
-        ("esquema.png", "image/png"),
-    ],
-)
-async def test_tipo_vem_da_extensao(
-    client: AsyncClient, storage: FakeStorage, estrutura, nome: str, tipo: str
+@pytest.mark.parametrize(("nome", "conteudo", "tipo"), formatos_validos())
+async def test_publica_todos_os_formatos_e_preserva_os_bytes(
+    client: AsyncClient, storage: FakeStorage, estrutura, nome: str, conteudo: bytes, tipo: str
 ) -> None:
     response = await publicar(
-        client, estrutura, files=ficheiro(nome, b"conteudo", "application/octet-stream")
+        client,
+        estrutura,
+        files=ficheiro(
+            nome.upper() if nome == "exemplo.pdf" else nome,
+            conteudo,
+            "application/octet-stream",
+        ),
     )
-    assert response.status_code == 201
-    assert response.json()["versao_atual"]["ficheiro"]["tipo"] == tipo
+
+    assert response.status_code == 201, response.text
+    ficheiro_resposta = response.json()["versao_atual"]["ficheiro"]
+    assert ficheiro_resposta["tipo"] == tipo
+    assert ficheiro_resposta["tamanho_bytes"] == len(conteudo)
+    assert ficheiro_resposta["sha256"] == hashlib.sha256(conteudo).hexdigest()
+    [guardado] = storage.uploads.values()
+    assert guardado["data"] == conteudo
+    assert guardado["length"] == len(conteudo)
+    assert guardado["sha256"] == hashlib.sha256(conteudo).hexdigest()
+
+
+async def test_rejeita_extensao_e_mime_incompativeis(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    _nome, jpeg, _mime = formatos_validos()[8]
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro("imagem.pdf", jpeg, "application/pdf"),
+    )
+
+    assert response.status_code == 415
+    assert storage.uploads == {}
+
+
+async def test_rejeita_mime_cliente_incompativel_com_conteudo(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro("resumo.pdf", PDF, "image/png"),
+    )
+
+    assert response.status_code == 415
+    assert storage.uploads == {}
 
 
 async def test_rejeita_ficheiro_vazio(client: AsyncClient, storage: FakeStorage, estrutura) -> None:

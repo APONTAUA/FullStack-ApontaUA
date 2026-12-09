@@ -105,7 +105,10 @@ ERROS = {
             "O ficheiro excede o limite configurado.",
             "The file exceeds the maximum size.",
         ),
-        415: error_response("A extensão do ficheiro não é aceite.", "Unsupported file format."),
+        415: error_response(
+            "O formato não é aceite ou a extensão, o conteúdo e o MIME são incompatíveis.",
+            "Unsupported or mismatched file format.",
+        ),
         422: unprocessable_response(
             "Os metadados são inválidos, o ficheiro está vazio ou o tópico não pertence à UC.",
             "The topic does not belong to the selected course unit.",

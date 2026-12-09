@@ -18,7 +18,7 @@ from backend.tests.apoio import AUTOR, UTILIZADOR_POR_PAPEL
 
 # Outro utilizador que também publica e vê as contribuições do AUTOR.
 OUTRO = UTILIZADOR_POR_PAPEL[Papel.DOCENTE]
-PDF = b"%PDF-1.7\nteste\n"
+PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
 
 
 def url(autor: uuid.UUID | str) -> str:
@@ -65,7 +65,17 @@ async def publicar(client: AsyncClient, estrutura, titulo: str, autor=AUTOR) -> 
             "uc_id": str(estrutura["uc"]),
             "topico_id": str(estrutura["topico"]),
         },
-        files={"ficheiro": (f"{titulo}.pdf", io.BytesIO(PDF + titulo.encode()), "application/pdf")},
+        files={
+            "ficheiro": (
+                f"{titulo}.pdf",
+                io.BytesIO(
+                    b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n% "
+                    + titulo.encode()
+                    + b"\n%%EOF\n"
+                ),
+                "application/pdf",
+            )
+        },
         headers=headers(autor),
     )
     assert response.status_code == 201, response.text

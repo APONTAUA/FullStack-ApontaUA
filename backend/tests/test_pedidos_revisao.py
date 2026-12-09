@@ -19,7 +19,7 @@ from backend.tests.apoio import AUTOR, UTILIZADOR_POR_PAPEL
 
 # Quem pede a revisão: outra pessoa que não o autor do material.
 OUTRO = UTILIZADOR_POR_PAPEL[Papel.DOCENTE]
-PDF = b"%PDF-1.7\nteste\n"
+PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
 DADOS = {"motivo": "O exemplo do capítulo 2 tem um erro no cálculo."}
 
 
