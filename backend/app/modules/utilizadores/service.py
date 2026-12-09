@@ -5,10 +5,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.papeis import Papel
+from backend.app.modules.academic.models import Curso
 from backend.app.modules.auditoria import service as auditoria
 from backend.app.modules.auditoria.models import Entidade, Operacao
 from backend.app.modules.representantes import service as representantes
 from backend.app.modules.utilizadores.models import AtribuicaoPapel, EstadoConta, Utilizador
+from backend.app.modules.utilizadores.schemas import PerfilUpdate
 
 
 class UtilizadorNaoEncontrado(Exception):
@@ -62,6 +64,38 @@ async def listar_utilizadores(
         consulta = consulta.where(Utilizador.estado_conta == estado_conta)
     resultado = await session.scalars(consulta.order_by(Utilizador.nome_visivel, Utilizador.id))
     return list(resultado)
+
+
+class CursoNaoEncontrado(Exception):
+    pass
+
+
+class ExperienciaSoParaDocentes(Exception):
+    pass
+
+
+async def atualizar_perfil(
+    session: AsyncSession, utilizador_id: uuid.UUID, dados: PerfilUpdate
+) -> Utilizador:
+    """US-010: muda só os campos enviados, na mesma conta interna (critérios 2, 3 e 6)."""
+    utilizador = await obter_utilizador(session, utilizador_id)
+    campos = dados.model_fields_set
+
+    # Um `null` explícito no nome é recusado pelo schema (o tipo é `str`).
+    if "nome_visivel" in campos:
+        utilizador.nome_visivel = dados.nome_visivel
+    if "curso_id" in campos:
+        if dados.curso_id is not None and await session.get(Curso, dados.curso_id) is None:
+            raise CursoNaoEncontrado
+        utilizador.curso_id = dados.curso_id
+    if "anos_experiencia_docente" in campos:
+        if dados.anos_experiencia_docente is not None and Papel.DOCENTE not in utilizador.papeis:
+            raise ExperienciaSoParaDocentes
+        utilizador.anos_experiencia_docente = dados.anos_experiencia_docente
+
+    await session.commit()
+    await session.refresh(utilizador)
+    return utilizador
 
 
 async def obter_utilizador(session: AsyncSession, utilizador_id: uuid.UUID) -> Utilizador:
