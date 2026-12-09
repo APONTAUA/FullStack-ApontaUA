@@ -77,6 +77,12 @@ versão 1.
 (`{"uc_id": ..., "topico_id": ...}`), com as mesmas validações da publicação. Só o autor
 ou um administrador o podem fazer; as versões e o ficheiro não mudam.
 
+`PATCH /api/v1/materiais/{id}` atualiza parcialmente título, descrição, categoria e ano letivo.
+Só o autor do material da comunidade pode usar esta operação. Campos omitidos mantêm-se;
+descrição e ano letivo podem ser limpos com `null`. Autoria, origem, data de publicação,
+associação académica, ficheiro e versões não são alterados. Para mudar a associação, use a rota
+`/associacao`.
+
 ## Persistência e integrações
 
 PostgreSQL é a fonte de verdade. Ficheiros originais são guardados no caminho
