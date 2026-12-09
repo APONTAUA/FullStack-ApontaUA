@@ -20,6 +20,8 @@ class Operacao(StrEnum):
 
     PAPEL_ATRIBUIDO = "papel_atribuido"
     PAPEL_REVOGADO = "papel_revogado"
+    CONTA_SUSPENSA = "conta_suspensa"
+    CONTA_REATIVADA = "conta_reativada"
 
 
 class Entidade(StrEnum):

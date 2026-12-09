@@ -1,11 +1,13 @@
 import { apiRequest } from '../../services/api/client'
 
-export const OPERACOES = ['papel_atribuido', 'papel_revogado'] as const
+export const OPERACOES = ['papel_atribuido', 'papel_revogado', 'conta_suspensa', 'conta_reativada'] as const
 export type Operacao = (typeof OPERACOES)[number]
 
 export const OPERACAO_LABEL: Record<Operacao, string> = {
   papel_atribuido: 'Papel atribuído',
   papel_revogado: 'Papel revogado',
+  conta_suspensa: 'Conta suspensa',
+  conta_reativada: 'Conta reativada',
 }
 
 export type RegistoAuditoria = {
