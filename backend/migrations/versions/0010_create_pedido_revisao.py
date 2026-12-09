@@ -1,7 +1,7 @@
 """create pedido_revisao
 
 Revision ID: 0010_create_pedido_revisao
-Revises: 0009_create_sugestao
+Revises: 0010_create_ambito_representante
 Create Date: 2026-12-07 05:12:34.656736
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0010_create_pedido_revisao"
-down_revision: str | Sequence[str] | None = "0009_create_sugestao"
+down_revision: str | Sequence[str] | None = "0010_create_ambito_representante"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
