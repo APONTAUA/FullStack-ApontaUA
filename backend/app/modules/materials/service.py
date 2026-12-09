@@ -19,7 +19,7 @@ from backend.app.modules.materials.models import (
     OrigemMaterial,
     VersaoMaterial,
 )
-from backend.app.modules.materials.schemas import AssociacaoUpdate, MaterialCreate
+from backend.app.modules.materials.schemas import AssociacaoUpdate, MaterialCreate, MaterialUpdate
 from backend.app.modules.storage.models import StoredFile
 
 logger = logging.getLogger(__name__)
@@ -255,6 +255,58 @@ async def alterar_associacao(
 
     versao, ficheiro = await _versao_atual(session, material.id)
     return Publicacao(material=material, versao=versao, ficheiro=ficheiro, uc_id=dados.uc_id)
+
+
+async def atualizar_metadados(
+    session: AsyncSession,
+    material_id: uuid.UUID,
+    dados: MaterialUpdate,
+    utilizador_id: uuid.UUID,
+) -> Publicacao:
+    """Atualiza só os metadados editáveis do material do próprio autor (US-023).
+
+    O ficheiro, as versões, autoria, origem, publicação e associações académicas permanecem
+    intactos. Alterações ao ficheiro e às associações usam os respetivos fluxos próprios.
+    """
+    material = await session.get(Material, material_id)
+    if material is None:
+        raise MaterialNaoEncontrado
+    if material.estado == EstadoMaterial.REMOVIDO:
+        raise MaterialRemovido
+    if material.origem != OrigemMaterial.COMUNIDADE or material.autor_id != utilizador_id:
+        raise SemPermissao
+
+    campos = dados.model_fields_set
+    ano_letivo_id = None
+    if "ano_letivo" in campos:
+        ano_letivo_id = await _obter_ano_letivo_id(session, dados.ano_letivo)
+
+    if "titulo" in campos:
+        material.titulo = dados.titulo
+    if "descricao" in campos:
+        material.descricao = dados.descricao
+    if "categoria" in campos:
+        material.categoria = dados.categoria
+    if "ano_letivo" in campos:
+        material.ano_letivo = dados.ano_letivo
+        material.ano_letivo_id = ano_letivo_id
+
+    await session.commit()
+    await session.refresh(material)
+    versao, ficheiro = await _versao_atual(session, material.id)
+    topico = await session.get(Topico, material.topico_id)
+    if topico is None:
+        raise MaterialNaoEncontrado
+    return Publicacao(material=material, versao=versao, ficheiro=ficheiro, uc_id=topico.uc_id)
+
+
+def pode_editar_metadados(material: Material, utilizador_id: uuid.UUID) -> bool:
+    """A edição de metadados só é permitida ao autor de materiais comunitários publicados."""
+    return (
+        material.estado == EstadoMaterial.PUBLICADO
+        and material.origem == OrigemMaterial.COMUNIDADE
+        and material.autor_id == utilizador_id
+    )
 
 
 async def listar_materiais_do_topico(
