@@ -15,7 +15,12 @@ from backend.app.core.database import get_db_session
 from backend.app.main import app
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
-from backend.app.modules.materials.models import EstadoMaterial, Material, VersaoMaterial
+from backend.app.modules.materials.models import (
+    EstadoMaterial,
+    Material,
+    OrigemMaterial,
+    VersaoMaterial,
+)
 from backend.app.modules.materials.router import get_armazenamento
 from backend.app.modules.storage.models import StoredFile
 from backend.tests.apoio import AUTOR, como
@@ -657,8 +662,33 @@ async def test_resumo_indica_edicao_sem_expor_autor_id(
     assert response.status_code == 200
     body = response.json()[0]
     assert body["pode_editar_metadados"] is True
+    assert body["pode_sugerir"] is False
     assert "autor_id" not in body
     outro = await client.get(
         f"{URL}?topico_id={estrutura['topico']}", headers=headers("docente")
     )
     assert outro.json()[0]["pode_editar_metadados"] is False
+    assert outro.json()[0]["pode_sugerir"] is True
+
+
+async def test_material_elearning_nao_pode_ser_editado_por_metadados(
+    client: AsyncClient,
+    material: dict,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        guardado.origem = OrigemMaterial.ELEARNING
+        await session.commit()
+
+    update = await atualizar(client, material["id"], {"titulo": "Alterado"})
+    assert update.status_code == 403
+
+    outro = await client.get(
+        f"{URL}?topico_id={material['topico_id']}", headers=headers("docente")
+    )
+    assert outro.status_code == 200
+    resumo = outro.json()[0]
+    assert resumo["pode_editar_metadados"] is False
+    # US-045 aplica-se a materiais publicados de outro autor, independentemente da origem.
+    assert resumo["pode_sugerir"] is True

@@ -17,6 +17,7 @@ import {
   type UnidadeCurricular,
 } from './api'
 import { SugerirAlteracao } from '../suggestions/SugerirAlteracao'
+import { PedirRevisao } from '../review-requests/PedirRevisao'
 import { EditarMetadadosMaterialForm } from '../materiais/EditarMetadadosMaterialForm'
 import type { CategoriaMaterial } from '../materiais/api'
 
@@ -343,7 +344,16 @@ export function NavegacaoPage() {
                       </button>
                     )}
                     {material.pode_sugerir && (
-                      <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
+                      <>
+                        <SugerirAlteracao
+                          materialId={material.id}
+                          materialTitulo={material.titulo}
+                        />
+                        <PedirRevisao
+                          materialId={material.id}
+                          materialTitulo={material.titulo}
+                        />
+                      </>
                     )}
                   </div>
                 </li>

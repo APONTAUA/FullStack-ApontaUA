@@ -13,6 +13,7 @@ from backend.app.modules.academic.topicos import models as topico_models  # noqa
 from backend.app.modules.auditoria import models as auditoria_models  # noqa: F401
 from backend.app.modules.materials import models as materials_models  # noqa: F401
 from backend.app.modules.representantes import models as representantes_models  # noqa: F401
+from backend.app.modules.review_requests import models as review_requests_models  # noqa: F401
 from backend.app.modules.storage import models as storage_models  # noqa: F401
 from backend.app.modules.suggestions import models as suggestions_models  # noqa: F401
 from backend.app.modules.utilizadores import models as utilizadores_models  # noqa: F401

@@ -23,7 +23,7 @@ const MATERIAL: MaterialResumo = {
   topico_id: 't1',
   publicado_em: '2026-11-20T10:00:00Z',
   pode_sugerir: true,
-  pode_editar_metadados: true,
+  pode_editar_metadados: false,
   versao_atual: { numero: 2, ficheiro: { nome_original: 'resumo.pdf', tipo: 'application/pdf', tamanho_bytes: 10 } },
 }
 
@@ -50,7 +50,16 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (url.endsWith('/cursos/c1/unidades-curriculares')) return json([IES, PEI])
   if (url.endsWith('/unidades-curriculares/uc1/topicos')) return json([REQUISITOS])
   if (url.endsWith('/materiais?topico_id=t1')) return json(materiais)
-  if (url.endsWith('/materiais/m1')) return json({ id: 'm1', titulo: 'Resumo revisto', origem: 'comunidade', publicado_em: MATERIAL.publicado_em })
+  if (url.endsWith('/materiais/m1')) {
+    if (init?.method === 'PATCH') {
+      const updated = JSON.parse(String(init.body)) as Partial<MaterialResumo>
+      materiais = [{ ...materiais[0], ...updated }]
+      return json({ id: 'm1', titulo: materiais[0].titulo })
+    }
+    return json({ id: 'm1', titulo: 'Resumo revisto', origem: 'comunidade', publicado_em: MATERIAL.publicado_em })
+  }
+  if (url.endsWith('/materiais/m1/sugestoes')) return json({ id: 'suggestion-1' }, 201)
+  if (url.endsWith('/materiais/m1/pedidos-revisao')) return json({ id: 'review-1' }, 201)
   return json({ detail: 'not found' }, 404)
 })
 
@@ -137,16 +146,21 @@ describe('NavegacaoPage', () => {
   })
 
   it('permite ao autor editar metadados sem enviar ficheiro ou associação', async () => {
+    materiais = [{ ...MATERIAL, pode_sugerir: false, pode_editar_metadados: true }]
     await abrirCurso()
     fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
     fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Editar metadados' }))
+
+    expect(screen.queryByRole('button', { name: 'Sugerir alteração' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pedir revisão' })).not.toBeInTheDocument()
 
     const editor = screen.getByRole('region', { name: 'Editar metadados do material' })
     fireEvent.change(within(editor).getByLabelText('Título'), { target: { value: 'Resumo revisto' } })
     fireEvent.click(within(editor).getByRole('button', { name: 'Guardar metadados' }))
 
     expect(await screen.findByText(/foram atualizados/)).toBeInTheDocument()
+    expect(await screen.findByText('Resumo revisto')).toBeInTheDocument()
     const patchIndex = requisicoes.findIndex((_, index) => pedidos[index].endsWith('/materiais/m1'))
     expect(requisicoes[patchIndex].method).toBe('PATCH')
     expect(JSON.parse(String(requisicoes[patchIndex].body))).toEqual({ titulo: 'Resumo revisto' })
@@ -155,6 +169,7 @@ describe('NavegacaoPage', () => {
   })
 
   it('não envia um PATCH quando o formulário é guardado sem alterações', async () => {
+    materiais = [{ ...MATERIAL, pode_sugerir: false, pode_editar_metadados: true }]
     await abrirCurso()
     fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
     fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
@@ -165,6 +180,42 @@ describe('NavegacaoPage', () => {
 
     expect(await screen.findByText('Não foram detetadas alterações aos metadados.')).toBeInTheDocument()
     expect(pedidos.some((url) => url.endsWith('/materiais/m1'))).toBe(false)
+  })
+
+  it('agrupa download, sugestão e pedido de revisão, respeitando a capacidade da API', async () => {
+    await abrirCurso()
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+    expect(await screen.findByText('Resumo de requisitos')).toBeInTheDocument()
+
+    const actions = document.querySelector('.row-actions')
+    expect(actions).not.toBeNull()
+    expect(within(actions as HTMLElement).getByRole('button', { name: /Descarregar Resumo de requisitos/ })).toBeInTheDocument()
+    expect(within(actions as HTMLElement).getByRole('button', { name: 'Sugerir alteração' })).toBeInTheDocument()
+    expect(within(actions as HTMLElement).getByRole('button', { name: 'Pedir revisão' })).toBeInTheDocument()
+    expect(within(actions as HTMLElement).queryByRole('button', { name: 'Editar metadados' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(actions as HTMLElement).getByRole('button', { name: 'Sugerir alteração' }))
+    const suggestionForm = screen.getByRole('form', { name: 'Sugerir alteração a Resumo de requisitos' })
+    fireEvent.change(within(suggestionForm).getByLabelText('Título'), {
+      target: { value: 'Atualizar exemplo' },
+    })
+    fireEvent.change(within(suggestionForm).getByLabelText('O que propões alterar ou melhorar'), {
+      target: { value: 'O exemplo deve refletir a regra atual.' },
+    })
+    fireEvent.click(within(suggestionForm).getByRole('button', { name: 'Enviar sugestão' }))
+    expect(await screen.findByText(/Sugestão enviada/)).toBeInTheDocument()
+
+    fireEvent.click(within(actions as HTMLElement).getByRole('button', { name: 'Pedir revisão' }))
+    const reviewForm = screen.getByRole('form', { name: 'Pedir revisão de Resumo de requisitos' })
+    fireEvent.change(within(reviewForm).getByLabelText('O que deve ser melhorado'), {
+      target: { value: 'Rever o exemplo do capítulo 2.' },
+    })
+    fireEvent.click(within(reviewForm).getByRole('button', { name: 'Enviar pedido' }))
+    expect(await screen.findByText(/Pedido de revisão enviado/)).toBeInTheDocument()
+
+    expect(pedidos.some((url) => url.endsWith('/materiais/m1/sugestoes'))).toBe(true)
+    expect(pedidos.some((url) => url.endsWith('/materiais/m1/pedidos-revisao'))).toBe(true)
   })
 
   it('mostra um erro quando o servidor falha', async () => {

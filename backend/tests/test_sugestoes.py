@@ -204,3 +204,10 @@ async def test_lista_sem_autor_nao_permite_sugerir(
         await session.commit()
 
     assert await pode_sugerir_na_lista(client, session_factory, material, OUTRO) is False
+    async with session_factory() as session:
+        topico_id = (await session.get(Material, material)).topico_id
+    resposta = await client.get(
+        "/api/v1/materiais", params={"topico_id": str(topico_id)}, headers=headers(OUTRO)
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()[0]["pode_editar_metadados"] is False
