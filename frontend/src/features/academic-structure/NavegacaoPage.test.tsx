@@ -22,17 +22,20 @@ const MATERIAL: MaterialResumo = {
   uc_id: 'uc1',
   topico_id: 't1',
   publicado_em: '2026-11-20T10:00:00Z',
-    pode_sugerir: true,
+  pode_sugerir: true,
+  pode_editar_metadados: true,
   versao_atual: { numero: 2, ficheiro: { nome_original: 'resumo.pdf', tipo: 'application/pdf', tamanho_bytes: 10 } },
 }
 
 let cursos: Curso[]
 let materiais: MaterialResumo[]
 let pedidos: string[]
+let requisicoes: RequestInit[]
 
-const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input)
   pedidos.push(url)
+  requisicoes.push(init ?? {})
   if (url.endsWith('/cursos')) return json(cursos)
   if (url.endsWith('/anos-letivos'))
     return json([
@@ -47,6 +50,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
   if (url.endsWith('/cursos/c1/unidades-curriculares')) return json([IES, PEI])
   if (url.endsWith('/unidades-curriculares/uc1/topicos')) return json([REQUISITOS])
   if (url.endsWith('/materiais?topico_id=t1')) return json(materiais)
+  if (url.endsWith('/materiais/m1')) return json({ id: 'm1', titulo: 'Resumo revisto', origem: 'comunidade', publicado_em: MATERIAL.publicado_em })
   return json({ detail: 'not found' }, 404)
 })
 
@@ -54,6 +58,7 @@ beforeEach(() => {
   cursos = [LEI]
   materiais = [MATERIAL]
   pedidos = []
+  requisicoes = []
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -129,6 +134,37 @@ describe('NavegacaoPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
 
     expect(await screen.findByText('Este tópico ainda não tem notas de estudo publicadas.')).toBeInTheDocument()
+  })
+
+  it('permite ao autor editar metadados sem enviar ficheiro ou associação', async () => {
+    await abrirCurso()
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar metadados' }))
+
+    const editor = screen.getByRole('region', { name: 'Editar metadados do material' })
+    fireEvent.change(within(editor).getByLabelText('Título'), { target: { value: 'Resumo revisto' } })
+    fireEvent.click(within(editor).getByRole('button', { name: 'Guardar metadados' }))
+
+    expect(await screen.findByText(/foram atualizados/)).toBeInTheDocument()
+    const patchIndex = requisicoes.findIndex((_, index) => pedidos[index].endsWith('/materiais/m1'))
+    expect(requisicoes[patchIndex].method).toBe('PATCH')
+    expect(JSON.parse(String(requisicoes[patchIndex].body))).toEqual({ titulo: 'Resumo revisto' })
+    expect(String(requisicoes[patchIndex].body)).not.toMatch(/ficheiro|autor_id|uc_id|topico_id/)
+    expect(within(editor).queryByLabelText('Ficheiro')).not.toBeInTheDocument()
+  })
+
+  it('não envia um PATCH quando o formulário é guardado sem alterações', async () => {
+    await abrirCurso()
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar metadados' }))
+
+    const editor = screen.getByRole('region', { name: 'Editar metadados do material' })
+    fireEvent.click(within(editor).getByRole('button', { name: 'Guardar metadados' }))
+
+    expect(await screen.findByText('Não foram detetadas alterações aos metadados.')).toBeInTheDocument()
+    expect(pedidos.some((url) => url.endsWith('/materiais/m1'))).toBe(false)
   })
 
   it('mostra um erro quando o servidor falha', async () => {
