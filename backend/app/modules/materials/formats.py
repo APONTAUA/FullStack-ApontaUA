@@ -7,10 +7,12 @@ import re
 import struct
 import zipfile
 import zlib
-from pathlib import PurePath
-from xml.etree import ElementTree
+from dataclasses import dataclass
+from pathlib import PurePath, PurePosixPath
 
 import olefile
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 from olefile.olefile import OleFileError
 
 TIPOS_POR_EXTENSAO: dict[str, str] = {
@@ -33,20 +35,26 @@ _MIMES_ACEITES: dict[str, frozenset[str]] = {
     ".pdf": frozenset({"application/pdf", "application/x-pdf"}),
     ".md": frozenset({"text/markdown", "text/x-markdown", "text/plain"}),
     ".doc": frozenset({"application/msword", "application/x-ole-storage"}),
-    ".docx": frozenset({
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/zip",
-    }),
+    ".docx": frozenset(
+        {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/zip",
+        }
+    ),
     ".xls": frozenset({"application/vnd.ms-excel", "application/x-ole-storage"}),
-    ".xlsx": frozenset({
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/zip",
-    }),
+    ".xlsx": frozenset(
+        {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/zip",
+        }
+    ),
     ".ppt": frozenset({"application/vnd.ms-powerpoint", "application/x-ole-storage"}),
-    ".pptx": frozenset({
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/zip",
-    }),
+    ".pptx": frozenset(
+        {
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/zip",
+        }
+    ),
     ".jpg": frozenset({"image/jpeg", "image/pjpeg"}),
     ".jpeg": frozenset({"image/jpeg", "image/pjpeg"}),
     ".png": frozenset({"image/png"}),
@@ -68,6 +76,41 @@ _OOXML: dict[str, tuple[str, str]] = {
     ),
 }
 
+_OOXML_MAIN_NAMESPACES: dict[str, tuple[str, ...]] = {
+    ".docx": (
+        "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}",
+        "{http://purl.oclc.org/ooxml/wordprocessingml/main}",
+    ),
+    ".xlsx": (
+        "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}",
+        "{http://purl.oclc.org/ooxml/spreadsheetml/main}",
+    ),
+    ".pptx": (
+        "{http://schemas.openxmlformats.org/presentationml/2006/main}",
+        "{http://purl.oclc.org/ooxml/presentationml/main}",
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class LimitesOOXML:
+    """Limites de inspeção para pacotes Office XML, independentes do limite HTTP de upload.
+
+    128 MiB no total e 32 MiB por membro permitem documentos académicos comuns e deixam
+    margem sobre o limite de upload de 25 MiB. A razão 1000:1 é um limite suplementar;
+    os limites absolutos continuam a ser aplicados aos bytes realmente descomprimidos.
+    """
+
+    max_membros: int = 4096
+    max_membro_bytes: int = 32 * 1024 * 1024
+    max_total_bytes: int = 128 * 1024 * 1024
+    max_razao_compressao: int = 1000
+    max_xml_bytes: int = 8 * 1024 * 1024
+    tamanho_bloco: int = 64 * 1024
+
+
+LIMITES_OOXML = LimitesOOXML()
+
 
 def nome_seguro(nome_original: str | None) -> str:
     """Só o nome do ficheiro, sem pastas, e com o tamanho que cabe na base de dados."""
@@ -83,7 +126,13 @@ def tipo_do_ficheiro(nome: str) -> str | None:
     return TIPOS_POR_EXTENSAO.get(PurePath(nome).suffix.lower())
 
 
-def validar_conteudo(nome: str, conteudo: bytes, mime_cliente: str | None = None) -> bool:
+def validar_conteudo(
+    nome: str,
+    conteudo: bytes,
+    mime_cliente: str | None = None,
+    *,
+    limites_ooxml: LimitesOOXML = LIMITES_OOXML,
+) -> bool:
     """Confirma que o conteúdo corresponde à extensão e, se específico, ao MIME declarado.
 
     A validação é estrutural e proporcional ao formato. Não descodifica documentos completos,
@@ -112,14 +161,44 @@ def validar_conteudo(nome: str, conteudo: bytes, mime_cliente: str | None = None
         ".png": _png_valido,
     }
     try:
+        if extensao in _OOXML:
+            return _ooxml_valido(conteudo, extensao, limites_ooxml)
         return validadores[extensao](conteudo, extensao)
-    except (OSError, ValueError, struct.error, zipfile.BadZipFile, ElementTree.ParseError):
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        struct.error,
+        zipfile.BadZipFile,
+        ElementTree.ParseError,
+        DefusedXmlException,
+        zlib.error,
+    ):
         return False
 
 
 def _pdf_valido(conteudo: bytes, _extensao: str) -> bool:
+    """Comprovação estrutural básica de xref/EOF; não valida toda a especificação PDF."""
     cabecalho = re.match(rb"%PDF-(?:1\.[0-7]|2\.0)(?:\r?\n|\s)", conteudo[:32])
-    return bool(cabecalho and b"%%EOF" in conteudo[-1024:] and conteudo.rstrip().endswith(b"%%EOF"))
+    if not cabecalho or not conteudo.rstrip().endswith(b"%%EOF"):
+        return False
+    final = conteudo.rfind(b"%%EOF")
+    correspondencia = re.search(rb"startxref\s+(\d+)\s*$", conteudo[:final].rstrip())
+    if correspondencia is None:
+        return False
+    offset = int(correspondencia.group(1))
+    if offset >= final:
+        return False
+    marcador = conteudo[offset : offset + 64].lstrip()
+    if marcador.startswith(b"xref"):
+        return (
+            b"trailer" in conteudo[offset : correspondencia.start()]
+            and b"/Root" in conteudo[offset : correspondencia.start()]
+        )
+    objeto_xref = re.match(rb"\d+\s+\d+\s+obj\b", marcador)
+    return bool(
+        objeto_xref and re.search(rb"/Type\s*/XRef", conteudo[offset : min(final, offset + 8192)])
+    )
 
 
 def _markdown_valido(conteudo: bytes, _extensao: str) -> bool:
@@ -201,45 +280,292 @@ def _ole_powerpoint_valido(conteudo: bytes, _extensao: str) -> bool:
         return False
 
 
-def _ooxml_valido(conteudo: bytes, extensao: str) -> bool:
+def _ooxml_valido(conteudo: bytes, extensao: str, limites: LimitesOOXML = LIMITES_OOXML) -> bool:
+    """Valida estrutura e partes principais; não é antivírus nem validador integral OOXML."""
     main_part, main_content_type = _OOXML[extensao]
+    fim_zip = _fim_diretorio_central(conteudo, limites.max_membros)
+    if fim_zip is None:
+        return False
+
+    partes_xml: dict[str, bytes] = {}
+    vistos: set[str] = set()
+    total_declarado = 0
     with zipfile.ZipFile(io.BytesIO(conteudo)) as package:
         entries = package.infolist()
-        names = [entry.filename for entry in entries]
-        if len(names) != len(set(names)) or len(names) > 10_000:
+        if not entries or len(entries) > limites.max_membros:
             return False
-        by_name = {entry.filename: entry for entry in entries}
+        by_name: dict[str, zipfile.ZipInfo] = {}
+        for entry in entries:
+            nome = entry.filename
+            canonico = nome.casefold()
+            caminho = PurePosixPath(nome)
+            if (
+                not nome
+                or "\\" in nome
+                or "\x00" in nome
+                or nome.startswith("/")
+                or ":" in nome
+                or any(parte in {"", ".", ".."} for parte in caminho.parts[:-1])
+                or canonico in vistos
+                or entry.flag_bits & 0x1
+                or entry.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
+                or entry.file_size > limites.max_membro_bytes
+                or entry.file_size < 0
+                or entry.compress_size < 0
+            ):
+                return False
+            modo = (entry.external_attr >> 16) & 0xF000
+            if modo == 0xA000:  # symlink no formato Unix
+                return False
+            if (
+                entry.file_size
+                and entry.file_size / max(entry.compress_size, 1) > limites.max_razao_compressao
+            ):
+                return False
+            total_declarado += entry.file_size
+            if total_declarado > limites.max_total_bytes:
+                return False
+            vistos.add(canonico)
+            by_name[nome] = entry
+
         required = {"[Content_Types].xml", "_rels/.rels", main_part}
         if not required.issubset(by_name):
             return False
-        if any(by_name[name].flag_bits & 0x1 for name in required):
-            return False
-        if by_name["[Content_Types].xml"].file_size > 256 * 1024:
-            return False
-        if by_name[main_part].file_size == 0:
-            return False
 
-        content_types = package.read("[Content_Types].xml")
-        upper = content_types.upper()
-        if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
-            return False
-        root = ElementTree.fromstring(content_types)
-        namespace = "{http://schemas.openxmlformats.org/package/2006/content-types}"
-        if root.tag != f"{namespace}Types":
-            return False
-        declaration = next(
-            (
-                node
-                for node in root.findall(f"{namespace}Override")
-                if node.attrib.get("PartName") == f"/{main_part}"
-            ),
-            None,
+        # Validar cada membro por streaming de bytes comprimidos, sem extração. A contagem,
+        # CRC e tamanho observado são comparados com o diretório central, não apenas aceites.
+        intervalos: list[tuple[int, int]] = []
+        total_real = 0
+        partes_necessarias = required
+        for entry in entries:
+            inicio, dados_inicio, dados_fim, fim_registo = _dados_membro(conteudo, entry, fim_zip)
+            intervalo = (inicio, fim_registo)
+            if any(
+                inicio < antigo_fim and antigo_inicio < fim_registo
+                for antigo_inicio, antigo_fim in intervalos
+            ):
+                return False
+            intervalos.append(intervalo)
+            capturado = bytearray() if entry.filename in partes_necessarias else None
+            tamanho_real, _crc, total_real = _validar_membro_zip(
+                conteudo, entry, dados_inicio, dados_fim, capturado, total_real, limites
+            )
+            if tamanho_real != entry.file_size or total_real > limites.max_total_bytes:
+                return False
+            if capturado is not None:
+                partes_xml[entry.filename] = bytes(capturado)
+
+    if any(nome not in partes_xml for nome in required):
+        return False
+    namespace_tipos = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+    namespace_rels = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+    office_relationship_types = {
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
+        "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument",
+    }
+    root_name, child_name = {
+        ".docx": ("document", "body"),
+        ".xlsx": ("workbook", "sheets"),
+        ".pptx": ("presentation", "sldIdLst"),
+    }[extensao]
+
+    content_root = ElementTree.fromstring(
+        partes_xml["[Content_Types].xml"],
+        forbid_dtd=True,
+        forbid_entities=True,
+        forbid_external=True,
+    )
+    if content_root.tag != f"{namespace_tipos}Types":
+        return False
+    declaration = next(
+        (
+            node
+            for node in content_root.findall(f"{namespace_tipos}Override")
+            if node.attrib.get("PartName") == f"/{main_part}"
+        ),
+        None,
+    )
+    if declaration is None or declaration.attrib.get("ContentType") != main_content_type:
+        return False
+
+    rels_root = ElementTree.fromstring(
+        partes_xml["_rels/.rels"],
+        forbid_dtd=True,
+        forbid_entities=True,
+        forbid_external=True,
+    )
+    if rels_root.tag != f"{namespace_rels}Relationships":
+        return False
+    office_rels = [
+        node
+        for node in rels_root.findall(f"{namespace_rels}Relationship")
+        if node.attrib.get("Type") in office_relationship_types
+    ]
+    if len(office_rels) != 1 or office_rels[0].attrib.get("TargetMode", "Internal") != "Internal":
+        return False
+    destino = office_rels[0].attrib.get("Target", "")
+    if destino.startswith("/"):
+        destino = destino[1:]
+    if str(PurePosixPath(destino)) != main_part or ".." in PurePosixPath(destino).parts:
+        return False
+
+    main_root = ElementTree.fromstring(
+        partes_xml[main_part],
+        forbid_dtd=True,
+        forbid_entities=True,
+        forbid_external=True,
+    )
+    return any(
+        main_root.tag == f"{namespace}{root_name}"
+        and main_root.find(f"{namespace}{child_name}") is not None
+        for namespace in _OOXML_MAIN_NAMESPACES[extensao]
+    )
+
+
+def _fim_diretorio_central(conteudo: bytes, max_membros: int) -> int | None:
+    assinatura = b"PK\x05\x06"
+    inicio = max(0, len(conteudo) - (22 + 65535))
+    offset = conteudo.rfind(assinatura, inicio)
+    if offset < 0 or offset + 22 > len(conteudo):
+        return None
+    disco, disco_central, neste_disco, total, tamanho_cd, inicio_cd, comentario = (
+        struct.unpack_from("<HHHHIIH", conteudo, offset + 4)
+    )
+    if (
+        offset + 22 + comentario != len(conteudo)
+        or disco != 0
+        or disco_central != 0
+        or neste_disco != total
+    ):
+        return None
+    if total == 0xFFFF or tamanho_cd == 0xFFFFFFFF or inicio_cd == 0xFFFFFFFF:
+        locator = offset - 20
+        if locator < 0 or conteudo[locator : locator + 4] != b"PK\x06\x07":
+            return None
+        disco_zip64, offset_zip64, discos = struct.unpack_from("<IQI", conteudo, locator + 4)
+        if disco_zip64 != 0 or discos != 1 or offset_zip64 + 56 > len(conteudo):
+            return None
+        if conteudo[offset_zip64 : offset_zip64 + 4] != b"PK\x06\x06":
+            return None
+        disco, disco_central, neste_disco, total = struct.unpack_from(
+            "<IIQQ", conteudo, offset_zip64 + 16
         )
-        if declaration is None or declaration.attrib.get("ContentType") != main_content_type:
+        tamanho_cd, inicio_cd = struct.unpack_from("<QQ", conteudo, offset_zip64 + 40)
+        if disco != 0 or disco_central != 0 or neste_disco != total:
+            return None
+    if total == 0 or total > max_membros or inicio_cd + tamanho_cd > offset:
+        return None
+    return inicio_cd
+
+
+def _dados_membro(
+    conteudo: bytes, entry: zipfile.ZipInfo, inicio_diretorio: int
+) -> tuple[int, int, int, int]:
+    inicio = entry.header_offset
+    if inicio + 30 > inicio_diretorio or conteudo[inicio : inicio + 4] != b"PK\x03\x04":
+        raise zipfile.BadZipFile("Cabeçalho local ZIP inválido")
+    (
+        _version,
+        flags,
+        metodo,
+        _hora,
+        _data,
+        crc_local,
+        comp_local,
+        descomp_local,
+        tamanho_nome,
+        tamanho_extra,
+    ) = struct.unpack_from("<HHHHHIIIHH", conteudo, inicio + 4)
+    dados_inicio = inicio + 30 + tamanho_nome + tamanho_extra
+    dados_fim = dados_inicio + entry.compress_size
+    nome_local = conteudo[inicio + 30 : inicio + 30 + tamanho_nome].decode(
+        "utf-8" if flags & 0x800 else "cp437"
+    )
+    if (
+        flags != entry.flag_bits
+        or metodo != entry.compress_type
+        or nome_local != entry.filename
+        or dados_fim > inicio_diretorio
+    ):
+        raise zipfile.BadZipFile("Cabeçalho ZIP inconsistente")
+    fim_registo = dados_fim
+    if flags & 0x8:
+        cursor = dados_fim
+        if conteudo[cursor : cursor + 4] == b"PK\x07\x08":
+            cursor += 4
+        if cursor + 12 > inicio_diretorio:
+            raise zipfile.BadZipFile("Descritor ZIP truncado")
+        crc_descritor, comp_descritor, descomp_descritor = struct.unpack_from(
+            "<III", conteudo, cursor
+        )
+        if (
+            crc_descritor != entry.CRC
+            or comp_descritor != entry.compress_size
+            or descomp_descritor != entry.file_size
+        ):
+            raise zipfile.BadZipFile("Descritor ZIP inconsistente")
+        fim_registo = cursor + 12
+    elif (
+        crc_local != entry.CRC
+        or comp_local != entry.compress_size
+        or descomp_local != entry.file_size
+    ):
+        raise zipfile.BadZipFile("Metadados ZIP local e central inconsistentes")
+    return inicio, dados_inicio, dados_fim, fim_registo
+
+
+def _validar_membro_zip(
+    conteudo: bytes,
+    entry: zipfile.ZipInfo,
+    inicio: int,
+    fim: int,
+    capturado: bytearray | None,
+    total_anterior: int,
+    limites: LimitesOOXML,
+) -> tuple[int, int, int]:
+    cursor = inicio
+    real = 0
+    crc = 0
+    decompressor = zlib.decompressobj(-15) if entry.compress_type == zipfile.ZIP_DEFLATED else None
+
+    def aceitar(bloco: bytes) -> bool:
+        nonlocal real, crc, total_anterior
+        real += len(bloco)
+        total_anterior += len(bloco)
+        if real > limites.max_membro_bytes or total_anterior > limites.max_total_bytes:
             return False
-        with package.open(main_part) as main_xml:
-            prefix = main_xml.read(256).lstrip(b"\xef\xbb\xbf \t\r\n")
-        return prefix.startswith(b"<")
+        crc = zlib.crc32(bloco, crc)
+        if capturado is not None:
+            if real > limites.max_xml_bytes:
+                return False
+            capturado.extend(bloco)
+        return True
+
+    if decompressor is None:
+        while cursor < fim:
+            bloco = conteudo[cursor : min(fim, cursor + limites.tamanho_bloco)]
+            cursor += len(bloco)
+            if not aceitar(bloco):
+                raise zipfile.BadZipFile("Limite de descompressão excedido")
+    else:
+        while cursor < fim:
+            bloco = conteudo[cursor : min(fim, cursor + limites.tamanho_bloco)]
+            cursor += len(bloco)
+            pendente = bloco
+            while pendente:
+                saida = decompressor.decompress(pendente, limites.tamanho_bloco)
+                pendente = decompressor.unconsumed_tail
+                if not aceitar(saida):
+                    raise zipfile.BadZipFile("Limite de descompressão excedido")
+                if decompressor.unused_data:
+                    raise zipfile.BadZipFile("Dados excedentes no membro ZIP")
+        if not decompressor.eof or decompressor.unused_data or decompressor.unconsumed_tail:
+            raise zipfile.BadZipFile("Fluxo DEFLATE truncado ou inválido")
+    if real != entry.file_size or crc & 0xFFFFFFFF != entry.CRC:
+        raise zipfile.BadZipFile("Tamanho ou CRC do membro ZIP inválido")
+    if real and real / max(entry.compress_size, 1) > limites.max_razao_compressao:
+        raise zipfile.BadZipFile("Razão de compressão excedida")
+    return real, crc & 0xFFFFFFFF, total_anterior
 
 
 def _jpeg_valido(conteudo: bytes, _extensao: str) -> bool:

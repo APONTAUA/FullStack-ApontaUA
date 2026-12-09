@@ -2,8 +2,10 @@
 
 import hashlib
 import io
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
@@ -24,10 +26,12 @@ from backend.app.modules.materials.models import (
 from backend.app.modules.materials.router import get_armazenamento
 from backend.app.modules.storage.models import StoredFile
 from backend.tests.apoio import AUTOR, como
-from backend.tests.apoio_formatos import formatos_validos
+from backend.tests.apoio_formatos import formatos_validos, pdf_valido
 
 URL = "/api/v1/materiais"
-PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+PDF = pdf_valido()
+FIXTURES = Path(__file__).parent / "fixtures" / "materials"
+MANIFEST = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
 
 
 def headers(papel: str = "estudante", autor: uuid.UUID | str | None = AUTOR) -> dict[str, str]:
@@ -111,7 +115,9 @@ def ficheiro(nome: str = "resumo.pdf", conteudo: bytes = PDF, tipo: str = "appli
 
 async def publicar(client: AsyncClient, estrutura, *, h=None, files=None, **extra):
     return await client.post(
-        URL, data=form(estrutura, **extra), files=files or ficheiro(),
+        URL,
+        data=form(estrutura, **extra),
+        files=files or ficheiro(),
         headers=headers() if h is None else h,
     )
 
@@ -272,6 +278,30 @@ async def test_publica_todos_os_formatos_e_preserva_os_bytes(
     assert guardado["sha256"] == hashlib.sha256(conteudo).hexdigest()
 
 
+@pytest.mark.parametrize("extensao", sorted(MANIFEST))
+async def test_publica_ficheiros_representativos_com_metadata_e_bytes_originais(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    extensao: str,
+) -> None:
+    registo = MANIFEST[extensao]
+    conteudo = (FIXTURES / registo["file"]).read_bytes()
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro(registo["file"], conteudo, "application/octet-stream"),
+    )
+
+    assert response.status_code == 201, response.text
+    ficheiro_resposta = response.json()["versao_atual"]["ficheiro"]
+    assert ficheiro_resposta["tamanho_bytes"] == registo["size_bytes"]
+    assert ficheiro_resposta["sha256"] == registo["sha256"]
+    [guardado] = storage.uploads.values()
+    assert guardado["data"] == conteudo
+    assert hashlib.sha256(guardado["data"]).hexdigest() == registo["sha256"]
+
+
 async def test_rejeita_extensao_e_mime_incompativeis(
     client: AsyncClient, storage: FakeStorage, estrutura
 ) -> None:
@@ -302,6 +332,27 @@ async def test_rejeita_mime_cliente_incompativel_com_conteudo(
 async def test_rejeita_ficheiro_vazio(client: AsyncClient, storage: FakeStorage, estrutura) -> None:
     response = await publicar(client, estrutura, files=ficheiro(conteudo=b""))
     assert response.status_code == 422
+
+
+async def test_ficheiro_ooxml_corrompido_nao_cria_registos_ou_objetos(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    conteudo = (FIXTURES / "sample.docx").read_bytes()[:-24]
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro("malformado.docx", conteudo, "application/octet-stream"),
+    )
+
+    assert response.status_code == 415
+    assert storage.uploads == {}
+    async with session_factory() as session:
+        assert await session.scalar(select(func.count()).select_from(Material)) == 0
+        assert await session.scalar(select(func.count()).select_from(VersaoMaterial)) == 0
+        assert await session.scalar(select(func.count()).select_from(StoredFile)) == 0
 
 
 async def test_rejeita_ficheiro_grande(
@@ -403,9 +454,7 @@ async def test_rejeita_material_com_ano_letivo_inexistente(
 
     # O material não deve ser guardado na base de dados.
     async with session_factory() as session:
-        total = await session.scalar(
-            select(func.count()).select_from(Material)
-        )
+        total = await session.scalar(select(func.count()).select_from(Material))
         assert total == 0
 
 
@@ -591,7 +640,14 @@ async def test_atualiza_metadados_sem_alterar_ficheiro_versao_ou_associacoes(
         "exercicios",
     )
     campos_protegidos = (
-        "id", "origem", "estado", "uc_id", "topico_id", "autor_id", "publicado_em", "versao_atual"
+        "id",
+        "origem",
+        "estado",
+        "uc_id",
+        "topico_id",
+        "autor_id",
+        "publicado_em",
+        "versao_atual",
     )
     for campo in campos_protegidos:
         assert atual[campo] == antes[campo]
@@ -604,9 +660,7 @@ async def test_atualiza_metadados_sem_alterar_ficheiro_versao_ou_associacoes(
         assert len(versoes) == 1
 
 
-async def test_patch_parcial_preserva_campos_omitidos(
-    client: AsyncClient, material: dict
-) -> None:
+async def test_patch_parcial_preserva_campos_omitidos(client: AsyncClient, material: dict) -> None:
     response = await atualizar(client, material["id"], {"titulo": "Só título novo"})
     assert response.status_code == 200
     assert response.json()["titulo"] == "Só título novo"
@@ -618,9 +672,7 @@ async def test_patch_parcial_preserva_campos_omitidos(
 async def test_patch_limpa_descricao_e_ano_letivo_com_null(
     client: AsyncClient, material: dict, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    response = await atualizar(
-        client, material["id"], {"descricao": None, "ano_letivo": None}
-    )
+    response = await atualizar(client, material["id"], {"descricao": None, "ano_letivo": None})
     assert response.status_code == 200
     assert response.json()["descricao"] is None
     assert response.json()["ano_letivo"] is None
@@ -653,9 +705,7 @@ async def test_rejeita_patch_vazio_invalido_ou_de_campos_protegidos(
     assert response.status_code == 422
 
 
-async def test_nao_autor_nao_pode_editar_metadados(
-    client: AsyncClient, material: dict
-) -> None:
+async def test_nao_autor_nao_pode_editar_metadados(client: AsyncClient, material: dict) -> None:
     response = await atualizar(client, material["id"], {"titulo": "Alterado"}, h=headers("docente"))
     assert response.status_code == 403
     assert response.json()["detail"] == "Only the author can edit metadata."
@@ -693,9 +743,7 @@ async def test_resumo_indica_edicao_sem_expor_autor_id(
     assert body["pode_editar_metadados"] is True
     assert body["pode_sugerir"] is False
     assert "autor_id" not in body
-    outro = await client.get(
-        f"{URL}?topico_id={estrutura['topico']}", headers=headers("docente")
-    )
+    outro = await client.get(f"{URL}?topico_id={estrutura['topico']}", headers=headers("docente"))
     assert outro.json()[0]["pode_editar_metadados"] is False
     assert outro.json()[0]["pode_sugerir"] is True
 
@@ -713,9 +761,7 @@ async def test_material_elearning_nao_pode_ser_editado_por_metadados(
     update = await atualizar(client, material["id"], {"titulo": "Alterado"})
     assert update.status_code == 403
 
-    outro = await client.get(
-        f"{URL}?topico_id={material['topico_id']}", headers=headers("docente")
-    )
+    outro = await client.get(f"{URL}?topico_id={material['topico_id']}", headers=headers("docente"))
     assert outro.status_code == 200
     resumo = outro.json()[0]
     assert resumo["pode_editar_metadados"] is False

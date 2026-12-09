@@ -17,6 +17,7 @@ charset-normalizer,3.5.2,Transitiva runtime,Dependência resolvida por uv.lock,N
 click,8.5.1,Transitiva runtime,Dependência resolvida por uv.lock,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 colorama,0.4.6,Transitiva teste,Dependência das ferramentas de testes resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
 configargparse,1.10.1,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+defusedxml,0.7.1,Direta runtime,Dependência declarada em pyproject.toml,PSFL,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 fastapi,0.162.2,Direta runtime,Dependência declarada em pyproject.toml,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 flask,3.1.3,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
 flask-cors,6.0.5,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente

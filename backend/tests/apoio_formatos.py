@@ -106,10 +106,7 @@ def _png() -> bytes:
     ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
     idat = zlib.compress(b"\x00\xff\x00\x00")
     return (
-        b"\x89PNG\r\n\x1a\n"
-        + _chunk(b"IHDR", ihdr)
-        + _chunk(b"IDAT", idat)
-        + _chunk(b"IEND", b"")
+        b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
     )
 
 
@@ -133,13 +130,65 @@ def _ooxml(extensao: str) -> bytes:
         f'<Override PartName="/{parte}" ContentType="{content_type}"/>'
         "</Types>"
     )
-    xml_parte = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><document/>"
+    namespace = {
+        ".docx": (
+            "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+            "document",
+            "body",
+        ),
+        ".xlsx": (
+            "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+            "workbook",
+            "sheets",
+        ),
+        ".pptx": (
+            "http://schemas.openxmlformats.org/presentationml/2006/main",
+            "presentation",
+            "sldIdLst",
+        ),
+    }[extensao]
+    ns, root, child = namespace
+    xml_parte = f'<{root} xmlns="{ns}"><{child}/></{root}>'
+    xml_rels = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+        f'Target="{parte}"/></Relationships>'
+    )
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as pacote:
         pacote.writestr("[Content_Types].xml", xml_tipos)
-        pacote.writestr("_rels/.rels", "<Relationships/>")
+        pacote.writestr("_rels/.rels", xml_rels)
         pacote.writestr(parte, xml_parte)
     return buffer.getvalue()
+
+
+def pdf_valido() -> bytes:
+    """PDF estruturalmente válido e pequeno, com tabela xref e texto extraível."""
+    objetos = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+        ),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length 39 >>\nstream\nBT /F1 12 Tf 50 700 Td (ApontaUA test) Tj ET\nendstream",
+    ]
+    resultado = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for indice, objeto in enumerate(objetos, start=1):
+        offsets.append(len(resultado))
+        resultado.extend(f"{indice} 0 obj\n".encode() + objeto + b"\nendobj\n")
+    xref = len(resultado)
+    resultado.extend(f"xref\n0 {len(offsets)}\n".encode())
+    resultado.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        resultado.extend(f"{offset:010} 00000 n \n".encode())
+    resultado.extend(
+        f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    )
+    return bytes(resultado)
 
 
 def formatos_validos() -> list[tuple[str, bytes, str]]:
@@ -152,7 +201,7 @@ def formatos_validos() -> list[tuple[str, bytes, str]]:
             "Current User": b"\x00" * 64,
         }
     )
-    pdf = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+    pdf = pdf_valido()
     conteudos = {
         ".pdf": pdf,
         ".md": b"# ApontaUA\n\nTexto Markdown de teste.\n",

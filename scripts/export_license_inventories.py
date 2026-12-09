@@ -28,6 +28,7 @@ BACKEND_RUNTIME = {
     "alembic",
     "asyncpg",
     "fastapi",
+    "defusedxml",
     "minio",
     "olefile",
     "pydantic-settings",

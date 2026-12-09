@@ -15,10 +15,11 @@ from backend.app.modules.academic.topicos.models import Topico
 from backend.app.modules.materials.models import EstadoMaterial, Material, OrigemMaterial
 from backend.app.modules.materials.router import get_armazenamento
 from backend.tests.apoio import AUTOR, UTILIZADOR_POR_PAPEL
+from backend.tests.apoio_formatos import pdf_valido
 
 # Outro utilizador que também publica e vê as contribuições do AUTOR.
 OUTRO = UTILIZADOR_POR_PAPEL[Papel.DOCENTE]
-PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+PDF = pdf_valido()
 
 
 def url(autor: uuid.UUID | str) -> str:
@@ -68,11 +69,7 @@ async def publicar(client: AsyncClient, estrutura, titulo: str, autor=AUTOR) -> 
         files={
             "ficheiro": (
                 f"{titulo}.pdf",
-                io.BytesIO(
-                    b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n% "
-                    + titulo.encode()
-                    + b"\n%%EOF\n"
-                ),
+                io.BytesIO(pdf_valido()),
                 "application/pdf",
             )
         },
