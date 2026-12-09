@@ -113,9 +113,7 @@ async def _validar_associacao(
         raise TopicoForaDaUnidadeCurricular
 
 
-async def _obter_ano_letivo_id(
-    session: AsyncSession, ano_letivo: str | None
-) -> uuid.UUID | None:
+async def _obter_ano_letivo_id(session: AsyncSession, ano_letivo: str | None) -> uuid.UUID | None:
     if ano_letivo is None:
         return None
 
@@ -255,6 +253,58 @@ async def alterar_associacao(
 
     versao, ficheiro = await _versao_atual(session, material.id)
     return Publicacao(material=material, versao=versao, ficheiro=ficheiro, uc_id=dados.uc_id)
+
+
+async def pesquisar_materiais(
+    session: AsyncSession, pesquisa: str, *, limit: int = 20, offset: int = 0
+) -> list[tuple[Material, uuid.UUID]]:
+    """Pesquisa materiais publicados por título ou descrição (US-032)."""
+
+    palavras = pesquisa.split()
+    if not palavras:
+        return []
+
+    condicoes = []
+    for palavra in palavras:
+        termo = palavra.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
+        padrao = f"%{termo}%"
+        condicoes.append(
+            Material.titulo.ilike(padrao, escape="\\")
+            | Material.descricao.ilike(padrao, escape="\\")
+        )
+
+    consulta = (
+        select(Material, Topico.uc_id)
+        .join(Topico, Material.topico_id == Topico.id)
+        .where(Material.estado == EstadoMaterial.PUBLICADO, *condicoes)
+        .order_by(Material.publicado_em.desc(), Material.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+
+    resultado = await session.execute(consulta)
+    return [(material, uc_id) for material, uc_id in resultado.all()]
+
+
+async def obter_material(session: AsyncSession, material_id: uuid.UUID) -> Publicacao:
+    """Obtém os detalhes de um material publicado."""
+    material = await session.get(Material, material_id)
+
+    if material is None or material.estado != EstadoMaterial.PUBLICADO:
+        raise MaterialNaoEncontrado
+
+    topico = await session.get(Topico, material.topico_id)
+    if topico is None:
+        raise MaterialNaoEncontrado
+
+    versao, ficheiro = await _versao_atual(session, material.id)
+
+    return Publicacao(
+        material=material,
+        versao=versao,
+        ficheiro=ficheiro,
+        uc_id=topico.uc_id,
+    )
 
 
 async def atualizar_metadados(

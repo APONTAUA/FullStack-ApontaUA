@@ -207,6 +207,21 @@ class MaterialResumoRead(BaseModel):
     pode_editar_metadados: bool
 
 
+class MaterialSearchRead(BaseModel):
+    """Dados de um material apresentado nos resultados da pesquisa (US-032)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    titulo: str
+    descricao: str | None
+    categoria: CategoriaMaterial
+    origem: OrigemMaterial
+    ano_letivo: str | None
+    uc_id: uuid.UUID
+    topico_id: uuid.UUID
+    autor_id: uuid.UUID | None
+    publicado_em: datetime
 class DownloadRead(BaseModel):
     """URL temporário para descarregar o ficheiro original (US-030)."""
 
