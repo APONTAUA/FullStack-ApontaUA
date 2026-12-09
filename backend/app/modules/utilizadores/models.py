@@ -4,7 +4,17 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, UniqueConstraint, Uuid, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.db_base import Base
@@ -12,6 +22,7 @@ from backend.app.core.papeis import Papel
 
 NOME_MAX_LENGTH = 120
 EMAIL_MAX_LENGTH = 254
+ANOS_EXPERIENCIA_MAX = 60
 
 
 class CategoriaUtilizador(StrEnum):
@@ -51,6 +62,12 @@ class Utilizador(Base):
     """Conta interna com identificador permanente (RN-014); o email não identifica (RN-019)."""
 
     __tablename__ = "utilizador"
+    __table_args__ = (
+        CheckConstraint(
+            f"anos_experiencia_docente BETWEEN 0 AND {ANOS_EXPERIENCIA_MAX}",
+            name="anos_experiencia_docente_valido",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     nome_visivel: Mapped[str] = mapped_column(String(NOME_MAX_LENGTH))
@@ -67,6 +84,13 @@ class Utilizador(Base):
         _enum(EstadoConta, "estado_conta"), default=EstadoConta.ATIVA
     )
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    # US-010: dados opcionais e declarados pelo próprio, para personalizar o perfil (RGPD, base
+    # a). Não são confirmados pela UA e não mexem na categoria nem na verificação (critério 7).
+    curso_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("curso.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    anos_experiencia_docente: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
 
     atribuicoes: Mapped[list["AtribuicaoPapel"]] = relationship(
         back_populates="utilizador",
