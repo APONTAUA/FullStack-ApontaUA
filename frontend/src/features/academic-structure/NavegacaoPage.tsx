@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../services/api/client'
+import { BotaoDescarregar } from '../materiais/BotaoDescarregar'
 import {
   listAnosLetivos,
   listCursos,
@@ -15,6 +16,7 @@ import {
   type Topico,
   type UnidadeCurricular,
 } from './api'
+import { SugerirAlteracao } from '../suggestions/SugerirAlteracao'
 
 type Carregamento<T> = { data: T; loading: boolean; error: string | null }
 
@@ -102,8 +104,8 @@ export function NavegacaoPage() {
   const anos = useCarregar<AnoLetivo>(curso ? 'anos' : null, listAnosLetivos)
   const semestres = useCarregar<Semestre>(anoId || null, () => listSemestres(anoId))
   const unidades = useCarregar<UnidadeCurricular>(
-    curso ? `${curso.id}:${semestreId}` : null,
-    () => listUnidadesDoCurso(curso!.id, semestreId || undefined),
+    curso ? `${curso.id}:${anoId}:${semestreId}` : null,
+    () => listUnidadesDoCurso(curso!.id, anoId || undefined, semestreId || undefined),
   )
   const topicos = useCarregar<Topico>(uc?.id ?? null, () => listTopicos(uc!.id))
   const materiais = useCarregar<MaterialResumo>(topico?.id ?? null, () => listMateriaisDoTopico(topico!.id))
@@ -297,6 +299,14 @@ export function NavegacaoPage() {
                     {formatarData(material.publicado_em)} · versão {material.versao_atual.numero} (
                     {material.versao_atual.ficheiro.nome_original})
                   </p>
+                  <BotaoDescarregar
+                    materialId={material.id}
+                    titulo={material.titulo}
+                    nomeFicheiro={material.versao_atual.ficheiro.nome_original}
+                  />
+                  {material.pode_sugerir && (
+                    <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
+                  )}
                 </li>
               ))}
             </ul>

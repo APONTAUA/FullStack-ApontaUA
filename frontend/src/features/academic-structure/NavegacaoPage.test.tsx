@@ -19,7 +19,10 @@ const MATERIAL: MaterialResumo = {
   categoria: 'apontamentos',
   origem: 'comunidade',
   ano_letivo: '2026/2027',
+  uc_id: 'uc1',
+  topico_id: 't1',
   publicado_em: '2026-11-20T10:00:00Z',
+    pode_sugerir: true,
   versao_atual: { numero: 2, ficheiro: { nome_original: 'resumo.pdf', tipo: 'application/pdf', tamanho_bytes: 10 } },
 }
 
@@ -31,9 +34,16 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input)
   pedidos.push(url)
   if (url.endsWith('/cursos')) return json(cursos)
-  if (url.endsWith('/anos-letivos')) return json([{ id: 'a1', ano_inicio: 2026, ano_fim: 2027 }])
+  if (url.endsWith('/anos-letivos'))
+    return json([
+      { id: 'a1', ano_inicio: 2026, ano_fim: 2027 },
+      { id: 'a2', ano_inicio: 2027, ano_fim: 2028 },
+    ])
   if (url.endsWith('/anos-letivos/a1/semestres')) return json([{ id: 's1', numero: 1, ano_letivo_id: 'a1' }])
-  if (url.endsWith('/cursos/c1/unidades-curriculares?semestre_id=s1')) return json([PEI])
+  if (url.endsWith('/anos-letivos/a2/semestres')) return json([{ id: 's2', numero: 2, ano_letivo_id: 'a2' }])
+  if (url.endsWith('/cursos/c1/unidades-curriculares?ano_letivo_id=a1&semestre_id=s1')) return json([PEI])
+  if (url.endsWith('/cursos/c1/unidades-curriculares?ano_letivo_id=a1')) return json([PEI])
+  if (url.endsWith('/cursos/c1/unidades-curriculares?ano_letivo_id=a2')) return json([IES])
   if (url.endsWith('/cursos/c1/unidades-curriculares')) return json([IES, PEI])
   if (url.endsWith('/unidades-curriculares/uc1/topicos')) return json([REQUISITOS])
   if (url.endsWith('/materiais?topico_id=t1')) return json(materiais)
@@ -84,11 +94,15 @@ describe('NavegacaoPage', () => {
     expect(screen.getByLabelText('Semestre')).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Ano letivo'), { target: { value: 'a1' } })
     await screen.findByRole('option', { name: '1.º semestre' })
+    expect(await screen.findByRole('button', { name: /Projeto em Engenharia Informática/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Engenharia de Software/ })).not.toBeInTheDocument()
+    expect(pedidos.some((url) => url.endsWith('ano_letivo_id=a1'))).toBe(true)
+
     fireEvent.change(screen.getByLabelText('Semestre'), { target: { value: 's1' } })
 
     expect(await screen.findByRole('button', { name: /Projeto em Engenharia Informática/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Engenharia de Software/ })).not.toBeInTheDocument()
-    expect(pedidos.some((url) => url.endsWith('semestre_id=s1'))).toBe(true)
+    expect(pedidos.some((url) => url.endsWith('ano_letivo_id=a1&semestre_id=s1'))).toBe(true)
   })
 
   it('volta atrás pelo percurso', async () => {

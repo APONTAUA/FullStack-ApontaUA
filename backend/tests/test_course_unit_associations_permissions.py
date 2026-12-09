@@ -26,7 +26,11 @@ async def test_estudante_nao_pode_modificar_associacao(client: AsyncClient, oper
 
     unidade = await client.post(
         UNIDADES_URL,
-        json={"codigo": "UC-105", "nome": "Unidade de Teste"},
+        json={
+            "codigo": "UC-105",
+            "nome": "Unidade de Teste",
+            "curso_id": curso_id,
+        },
         headers=ADMIN,
     )
     assert unidade.status_code == 201, unidade.text
@@ -53,7 +57,7 @@ async def test_estudante_nao_pode_modificar_associacao(client: AsyncClient, oper
 
     consulta = await client.get(f"{UNIDADES_URL}/{unidade_id}", headers=ADMIN)
     assert consulta.status_code == 200
-    assert consulta.json()["curso_id"] is None
+    assert consulta.json()["curso_id"] == curso_id
 
 
 async def test_sem_autenticacao_nao_pode_alterar_associacao(
@@ -126,3 +130,32 @@ async def test_curso_id_com_formato_invalido(client: AsyncClient, operacao: str)
         )
 
     assert response.status_code == 422
+
+
+async def test_nao_permite_remover_associacao_da_uc(client: AsyncClient) -> None:
+    curso = await client.post(
+        CURSOS_URL,
+        json={"codigo": "LEI-NULL", "nome": "Curso Válido"},
+        headers=ADMIN,
+    )
+    assert curso.status_code == 201, curso.text
+    unidade = await client.post(
+        UNIDADES_URL,
+        json={
+            "codigo": "UC-NULL",
+            "nome": "Unidade Associada",
+            "curso_id": curso.json()["id"],
+        },
+        headers=ADMIN,
+    )
+    assert unidade.status_code == 201, unidade.text
+
+    resposta = await client.patch(
+        f"{UNIDADES_URL}/{unidade.json()['id']}",
+        json={"curso_id": None},
+        headers=ADMIN,
+    )
+
+    assert resposta.status_code == 422
+    consulta = await client.get(f"{UNIDADES_URL}/{unidade.json()['id']}", headers=ADMIN)
+    assert consulta.json()["curso_id"] == curso.json()["id"]

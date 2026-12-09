@@ -100,15 +100,25 @@ export type MaterialResumo = {
   categoria: string
   origem: string
   ano_letivo: string | null
+  uc_id: string
+  topico_id: string
   publicado_em: string
+  pode_sugerir: boolean
   versao_atual: {
     numero: number
     ficheiro: { nome_original: string; tipo: string; tamanho_bytes: number }
   }
 }
 
-export function listUnidadesDoCurso(cursoId: string, semestreId?: string): Promise<UnidadeCurricular[]> {
-  const query = semestreId ? `?semestre_id=${encodeURIComponent(semestreId)}` : ''
+export function listUnidadesDoCurso(
+  cursoId: string,
+  anoLetivoId?: string,
+  semestreId?: string,
+): Promise<UnidadeCurricular[]> {
+  const params = new URLSearchParams()
+  if (anoLetivoId) params.set('ano_letivo_id', anoLetivoId)
+  if (semestreId) params.set('semestre_id', semestreId)
+  const query = params.size ? `?${params.toString()}` : ''
   return apiRequest<UnidadeCurricular[]>(`/cursos/${cursoId}/unidades-curriculares${query}`)
 }
 

@@ -1,9 +1,18 @@
+import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from minio.error import MinioException
 from sqlalchemy.ext.asyncio import AsyncSession
+from urllib3.exceptions import HTTPError
 
+from backend.app.api.openapi import (
+    AUTH_RESPONSES,
+    NOT_FOUND_RESPONSE,
+    error_response,
+    unprocessable_response,
+)
 from backend.app.core.config import settings
 from backend.app.core.database import get_db_session
 from backend.app.core.permissions import CurrentUser, CurrentUserId, Papel, require_roles
@@ -11,14 +20,21 @@ from backend.app.modules.materials import service
 from backend.app.modules.materials.formats import TIPOS_POR_EXTENSAO
 from backend.app.modules.materials.schemas import (
     AssociacaoUpdate,
+    DownloadRead,
     FicheiroRead,
+    FicheiroResumoRead,
     MaterialCreate,
     MaterialRead,
+    MaterialResumoRead,
     VersaoRead,
+    VersaoResumoRead,
 )
 from backend.app.modules.storage.service import ObjectStorage
+from backend.app.modules.suggestions.regras import pode_sugerir
 
-router = APIRouter(prefix="/materiais")
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/materiais", responses=AUTH_RESPONSES)
 
 Session = Annotated[AsyncSession, Depends(get_db_session)]
 
@@ -76,6 +92,24 @@ ERROS = {
     status_code=status.HTTP_201_CREATED,
     dependencies=[PODE_PUBLICAR],
     summary="Publica um material da comunidade",
+    description=(
+        "Requer utilizador autenticado. Envia metadados e ficheiro em multipart/form-data. "
+        "A UC e o tópico têm de existir e o tópico tem de pertencer à UC. O ano letivo, se "
+        "indicado, "
+        "tem de existir; formatos e tamanho são validados."
+    ),
+    responses={
+        404: NOT_FOUND_RESPONSE,
+        413: error_response(
+            "O ficheiro excede o limite configurado.",
+            "The file exceeds the maximum size.",
+        ),
+        415: error_response("A extensão do ficheiro não é aceite.", "Unsupported file format."),
+        422: unprocessable_response(
+            "Os metadados são inválidos, o ficheiro está vazio ou o tópico não pertence à UC.",
+            "The topic does not belong to the selected course unit.",
+        ),
+    },
 )
 async def publicar(
     formulario: Annotated[PublicacaoForm, Form(media_type="multipart/form-data")],
@@ -143,6 +177,23 @@ ERROS_ASSOCIACAO = {
     "/{material_id}/associacao",
     response_model=MaterialRead,
     summary="Muda a unidade curricular e o tópico de um material",
+    description=(
+        "O autor ou um administrador pode alterar a associação. O tópico tem de pertencer à UC "
+        "indicada; "
+        "o ficheiro e as versões existentes não são alterados."
+    ),
+    responses={
+        403: error_response(
+            "Apenas o autor ou administrador pode alterar a associação.",
+            "Only the author or an administrator can change this material.",
+        ),
+        404: NOT_FOUND_RESPONSE,
+        409: error_response("O material foi removido.", "The material has been removed."),
+        422: unprocessable_response(
+            "O tópico tem de pertencer à unidade curricular indicada.",
+            "The topic does not belong to the selected course unit.",
+        ),
+    },
 )
 async def alterar_associacao(
     material_id: uuid.UUID,
@@ -166,18 +217,92 @@ async def alterar_associacao(
 
 @router.get(
     "",
-    response_model=list[MaterialRead],
+    response_model=list[MaterialResumoRead],
     summary="Lista os materiais publicados de um tópico",
+    description=(
+        "Devolve apenas metadados de navegação e informação resumida da versão atual. "
+        "Não devolve conteúdo binário, checksum nem URL de download."
+    ),
+    responses={404: NOT_FOUND_RESPONSE},
 )
 async def listar_por_topico(
-    topico_id: uuid.UUID,
+    topico_id: Annotated[
+        uuid.UUID,
+        Query(description="Tópico cujos materiais publicados serão listados."),
+    ],
     session: Session,
-    _: CurrentUser,
-) -> list[MaterialRead]:
+    utilizador: CurrentUser,
+) -> list[MaterialResumoRead]:
     """US-021: acesso às notas de estudo de um tópico a partir da navegação académica."""
     try:
         publicacoes = await service.listar_materiais_do_topico(session, topico_id)
     except service.TopicoNaoEncontrado:
         codigo, mensagem = ERROS[service.TopicoNaoEncontrado]
         raise HTTPException(status_code=codigo, detail=mensagem) from None
-    return [_para_leitura(publicacao) for publicacao in publicacoes]
+    return [_para_resumo(publicacao, utilizador.id) for publicacao in publicacoes]
+
+
+def _para_resumo(publicacao: service.Publicacao, utilizador_id: uuid.UUID) -> MaterialResumoRead:
+    material, versao, ficheiro = publicacao.material, publicacao.versao, publicacao.ficheiro
+    return MaterialResumoRead(
+        id=material.id,
+        titulo=material.titulo,
+        descricao=material.descricao,
+        categoria=material.categoria,
+        origem=material.origem,
+        ano_letivo=material.ano_letivo,
+        uc_id=publicacao.uc_id,
+        topico_id=material.topico_id,
+        publicado_em=material.publicado_em,
+        versao_atual=VersaoResumoRead(
+            numero=versao.numero,
+            ficheiro=FicheiroResumoRead(
+                nome_original=ficheiro.original_name,
+                tipo=ficheiro.mime_type,
+                tamanho_bytes=ficheiro.size_bytes,
+            ),
+        ),
+        pode_sugerir=pode_sugerir(material, utilizador_id),
+    )
+
+
+@router.get(
+    "/{material_id}/download",
+    response_model=DownloadRead,
+    summary="Obtém um link temporário para descarregar o ficheiro original",
+)
+async def descarregar(
+    material_id: uuid.UUID,
+    session: Session,
+    armazenamento: Armazenamento,
+) -> DownloadRead:
+    """US-030: descarrega o ficheiro original de um material publicado.
+
+    Ainda sem exigir sessão (critérios 2 e 5): a autenticação não está concluída.
+    """
+    try:
+        download = await service.preparar_download(session, armazenamento, material_id)
+    except service.MaterialNaoEncontrado:
+        codigo, mensagem = ERROS_ASSOCIACAO[service.MaterialNaoEncontrado]
+        raise HTTPException(status_code=codigo, detail=mensagem) from None
+    except service.FicheiroIndisponivel:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The file for this material is not available.",
+        ) from None
+    except (MinioException, HTTPError, OSError):
+        # Critério 6: o armazenamento falhou; o utilizador recebe uma mensagem clara.
+        logger.exception("Falha ao preparar o download do material %s", material_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="File storage is temporarily unavailable.",
+        ) from None
+    ficheiro = download.ficheiro
+    return DownloadRead(
+        url=download.url,
+        expira_em=download.expira_em,
+        nome_original=ficheiro.original_name,
+        tipo=ficheiro.mime_type,
+        tamanho_bytes=ficheiro.size_bytes,
+        sha256=ficheiro.checksum_sha256,
+    )
