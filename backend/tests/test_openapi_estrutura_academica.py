@@ -83,3 +83,19 @@ def test_openapi_documenta_regra_de_associacao_material_topico_uc() -> None:
     assert "topic" in resposta["content"]["application/json"]["examples"]["domain_rule"][
         "value"
     ]["detail"]
+
+
+def test_openapi_documenta_patch_de_metadados_sem_campos_protegidos() -> None:
+    especificacao = app.openapi()
+    operacao = especificacao["paths"]["/api/v1/materiais/{material_id}"]["patch"]
+    referencia = operacao["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+    schema = especificacao["components"]["schemas"][referencia.rsplit("/", maxsplit=1)[-1]]
+
+    assert schema["additionalProperties"] is False
+    assert set(schema["properties"]) == {"titulo", "descricao", "categoria", "ano_letivo"}
+    assert schema["properties"]["titulo"]["type"] == "string"
+    assert schema["properties"]["categoria"]["$ref"].endswith("CategoriaMaterial")
+    assert "403" in operacao["responses"]
+    assert "409" in operacao["responses"]
+    assert "422" in operacao["responses"]
+    assert "Autoria" in operacao["description"]

@@ -3,6 +3,7 @@ import io
 import logging
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from fastapi import UploadFile
@@ -18,7 +19,7 @@ from backend.app.modules.materials.models import (
     OrigemMaterial,
     VersaoMaterial,
 )
-from backend.app.modules.materials.schemas import AssociacaoUpdate, MaterialCreate
+from backend.app.modules.materials.schemas import AssociacaoUpdate, MaterialCreate, MaterialUpdate
 from backend.app.modules.storage.models import StoredFile
 
 logger = logging.getLogger(__name__)
@@ -27,13 +28,24 @@ CHUNK_SIZE = 1024 * 1024
 
 
 class Armazenamento(Protocol):
-    """Parte do ObjectStorage (MinIO) usada na publicação."""
+    """Parte do ObjectStorage (MinIO) usada na publicação e no download."""
 
     async def upload(
         self, object_key: str, data: io.BytesIO, length: int, content_type: str, sha256: str | None
     ) -> None: ...
 
     async def delete(self, object_key: str) -> None: ...
+
+    async def exists(self, object_key: str) -> bool: ...
+
+    async def presigned_download(
+        self,
+        object_key: str,
+        expires: timedelta,
+        *,
+        file_name: str | None = None,
+        content_type: str | None = None,
+    ) -> str: ...
 
 
 class UnidadeCurricularNaoEncontrada(Exception):
@@ -69,6 +81,10 @@ class MaterialNaoEncontrado(Exception):
 
 
 class MaterialRemovido(Exception):
+    pass
+
+
+class FicheiroIndisponivel(Exception):
     pass
 
 
@@ -299,6 +315,58 @@ async def obter_material(session: AsyncSession, material_id: uuid.UUID) -> Publi
     )
 
 
+async def atualizar_metadados(
+    session: AsyncSession,
+    material_id: uuid.UUID,
+    dados: MaterialUpdate,
+    utilizador_id: uuid.UUID,
+) -> Publicacao:
+    """Atualiza só os metadados editáveis do material do próprio autor (US-023).
+
+    O ficheiro, as versões, autoria, origem, publicação e associações académicas permanecem
+    intactos. Alterações ao ficheiro e às associações usam os respetivos fluxos próprios.
+    """
+    material = await session.get(Material, material_id)
+    if material is None:
+        raise MaterialNaoEncontrado
+    if material.estado == EstadoMaterial.REMOVIDO:
+        raise MaterialRemovido
+    if material.origem != OrigemMaterial.COMUNIDADE or material.autor_id != utilizador_id:
+        raise SemPermissao
+
+    campos = dados.model_fields_set
+    ano_letivo_id = None
+    if "ano_letivo" in campos:
+        ano_letivo_id = await _obter_ano_letivo_id(session, dados.ano_letivo)
+
+    if "titulo" in campos:
+        material.titulo = dados.titulo
+    if "descricao" in campos:
+        material.descricao = dados.descricao
+    if "categoria" in campos:
+        material.categoria = dados.categoria
+    if "ano_letivo" in campos:
+        material.ano_letivo = dados.ano_letivo
+        material.ano_letivo_id = ano_letivo_id
+
+    await session.commit()
+    await session.refresh(material)
+    versao, ficheiro = await _versao_atual(session, material.id)
+    topico = await session.get(Topico, material.topico_id)
+    if topico is None:
+        raise MaterialNaoEncontrado
+    return Publicacao(material=material, versao=versao, ficheiro=ficheiro, uc_id=topico.uc_id)
+
+
+def pode_editar_metadados(material: Material, utilizador_id: uuid.UUID) -> bool:
+    """A edição de metadados só é permitida ao autor de materiais comunitários publicados."""
+    return (
+        material.estado == EstadoMaterial.PUBLICADO
+        and material.origem == OrigemMaterial.COMUNIDADE
+        and material.autor_id == utilizador_id
+    )
+
+
 async def listar_materiais_do_topico(
     session: AsyncSession, topico_id: uuid.UUID
 ) -> list[Publicacao]:
@@ -322,3 +390,45 @@ async def listar_materiais_do_topico(
             Publicacao(material=material, versao=versao, ficheiro=ficheiro, uc_id=topico.uc_id)
         )
     return publicacoes
+
+
+# US-030 — download de materiais
+
+VALIDADE_DOWNLOAD = timedelta(minutes=5)
+
+
+@dataclass(frozen=True)
+class Download:
+    url: str
+    expira_em: datetime
+    ficheiro: StoredFile
+
+
+async def preparar_download(
+    session: AsyncSession, armazenamento: Armazenamento, material_id: uuid.UUID
+) -> Download:
+    """URL temporário para o ficheiro original da versão atual (US-030).
+
+    Só materiais publicados podem ser descarregados; o ficheiro é entregue tal como foi
+    enviado, com o nome original (critérios 3 e 4).
+    """
+    material = await session.get(Material, material_id)
+    if material is None or material.estado != EstadoMaterial.PUBLICADO:
+        raise MaterialNaoEncontrado
+    _, ficheiro = await _versao_atual(session, material.id)
+    # Critério 6: avisar quando o ficheiro já não está no armazenamento.
+    if not await armazenamento.exists(ficheiro.object_key):
+        logger.warning(
+            "Ficheiro em falta no armazenamento: material %s, objeto %s",
+            material.id,
+            ficheiro.object_key,
+        )
+        raise FicheiroIndisponivel
+    expira_em = datetime.now(UTC) + VALIDADE_DOWNLOAD
+    url = await armazenamento.presigned_download(
+        ficheiro.object_key,
+        VALIDADE_DOWNLOAD,
+        file_name=ficheiro.original_name,
+        content_type=ficheiro.mime_type,
+    )
+    return Download(url=url, expira_em=expira_em, ficheiro=ficheiro)

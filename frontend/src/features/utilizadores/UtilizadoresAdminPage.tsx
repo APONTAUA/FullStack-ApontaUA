@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 import { ApiError } from '../../services/api/client'
 import {
   PAPEIS,
   PAPEL_LABEL,
+  alterarEstadoConta,
   atribuirPapel,
   listUtilizadores,
   revogarPapel,
+  type EstadoConta,
+  type FiltrosUtilizadores,
   type Papel,
   type Utilizador,
 } from './api'
@@ -31,7 +34,7 @@ function focusLater(elementId: string) {
   requestAnimationFrame(() => document.getElementById(elementId)?.focus())
 }
 
-/** US-008 — atribuição, modificação e revogação de papéis (RN-020, RN-028, RN-128). */
+/** US-008 e US-013 — papéis e gestão das contas (RN-020, RN-028, RN-126, RN-128). */
 export function UtilizadoresAdminPage({ utilizadorAtualId }: Props) {
   const [utilizadores, setUtilizadores] = useState<Utilizador[]>([])
   const [loading, setLoading] = useState(true)
@@ -39,10 +42,14 @@ export function UtilizadoresAdminPage({ utilizadorAtualId }: Props) {
   const [status, setStatus] = useState<Status>(null)
   const [busy, setBusy] = useState(false)
   const [novoPapel, setNovoPapel] = useState<Record<string, Papel | ''>>({})
+  const [rascunho, setRascunho] = useState<FiltrosUtilizadores>({ q: '', papel: '', estado_conta: '' })
+  const [filtros, setFiltros] = useState<FiltrosUtilizadores>({})
+  const [aSuspender, setASuspender] = useState<string | null>(null)
+  const [motivo, setMotivo] = useState('')
 
   useEffect(() => {
     let active = true
-    listUtilizadores()
+    listUtilizadores(filtros)
       .then((data) => {
         if (active) setUtilizadores(data)
       })
@@ -55,11 +62,18 @@ export function UtilizadoresAdminPage({ utilizadorAtualId }: Props) {
     return () => {
       active = false
     }
-  }, [])
+  }, [filtros])
+
+  function pesquisar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setLoading(true)
+    setLoadError(null)
+    setFiltros({ ...rascunho })
+  }
 
   async function reload() {
     try {
-      setUtilizadores(await listUtilizadores())
+      setUtilizadores(await listUtilizadores(filtros))
     } catch (error) {
       setLoadError(describeError(error))
     }
@@ -100,6 +114,103 @@ export function UtilizadoresAdminPage({ utilizadorAtualId }: Props) {
     }
   }
 
+  async function handleEstado(utilizador: Utilizador, estado: EstadoConta) {
+    setBusy(true)
+    setStatus(null)
+    try {
+      await alterarEstadoConta(utilizador.id, estado, estado === 'suspensa' ? motivo : undefined)
+      setASuspender(null)
+      setMotivo('')
+      setStatus({
+        tone: 'success',
+        text: estado === 'suspensa' ? `Conta de ${utilizador.nome_visivel} suspensa.` : `Conta de ${utilizador.nome_visivel} reativada.`,
+      })
+      await reload()
+      focusLater(`conta-${utilizador.id}`)
+    } catch (error) {
+      setStatus({ tone: 'error', text: describeError(error) })
+      await reload()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function renderConta(utilizador: Utilizador) {
+    const nome = utilizador.nome_visivel
+    if (utilizador.estado_conta === 'suspensa') {
+      return (
+        <div className="row-actions">
+          <span>Suspensa</span>
+          <button
+            id={`conta-${utilizador.id}`}
+            type="button"
+            className="button"
+            disabled={busy}
+            aria-label={`Reativar a conta de ${nome}`}
+            onClick={() => void handleEstado(utilizador, 'ativa')}
+          >
+            Reativar
+          </button>
+        </div>
+      )
+    }
+    if (utilizador.id === utilizadorAtualId) return <span>Ativa</span>
+    if (aSuspender === utilizador.id) {
+      return (
+        <div className="field">
+          <label htmlFor={`motivo-${utilizador.id}`}>Motivo da suspensão de {nome} (opcional)</label>
+          <input
+            id={`motivo-${utilizador.id}`}
+            value={motivo}
+            maxLength={500}
+            onChange={(event) => setMotivo(event.target.value)}
+          />
+          <div className="row-actions">
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={busy}
+              onClick={() => void handleEstado(utilizador, 'suspensa')}
+            >
+              Confirmar suspensão
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => {
+                setASuspender(null)
+                setMotivo('')
+                focusLater(`conta-${utilizador.id}`)
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return (
+      <div className="row-actions">
+        <span>Ativa</span>
+        <button
+          id={`conta-${utilizador.id}`}
+          type="button"
+          className="button"
+          disabled={busy}
+          aria-label={`Suspender a conta de ${nome}`}
+          onClick={() => {
+            setASuspender(utilizador.id)
+            setMotivo('')
+            focusLater(`motivo-${utilizador.id}`)
+          }}
+        >
+          Suspender
+        </button>
+      </div>
+    )
+  }
+
   return (
     <section aria-labelledby="utilizadores-titulo" className="card">
       <h2 id="utilizadores-titulo">Utilizadores e papéis</h2>
@@ -107,6 +218,55 @@ export function UtilizadoresAdminPage({ utilizadorAtualId }: Props) {
         Os papéis são geridos pelo ApontaUA. Iniciar sessão não dá permissões de administração ou moderação, e um
         utilizador pode ter vários papéis.
       </p>
+
+      <form className="filters" role="search" aria-label="Pesquisar utilizadores" onSubmit={pesquisar}>
+        <div className="field">
+          <label htmlFor="utilizadores-q">Nome ou email</label>
+          <input
+            id="utilizadores-q"
+            type="search"
+            value={rascunho.q}
+            maxLength={120}
+            onChange={(event) => setRascunho((atual) => ({ ...atual, q: event.target.value }))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="utilizadores-papel">Papel</label>
+          <select
+            id="utilizadores-papel"
+            className="role-select"
+            value={rascunho.papel}
+            onChange={(event) => setRascunho((atual) => ({ ...atual, papel: event.target.value as Papel | '' }))}
+          >
+            <option value="">Todos</option>
+            {PAPEIS.map((papel) => (
+              <option key={papel} value={papel}>
+                {PAPEL_LABEL[papel]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="utilizadores-estado">Estado da conta</label>
+          <select
+            id="utilizadores-estado"
+            className="role-select"
+            value={rascunho.estado_conta}
+            onChange={(event) =>
+              setRascunho((atual) => ({ ...atual, estado_conta: event.target.value as EstadoConta | '' }))
+            }
+          >
+            <option value="">Todos</option>
+            <option value="ativa">Ativa</option>
+            <option value="suspensa">Suspensa</option>
+          </select>
+        </div>
+        <div className="form-actions">
+          <button type="submit" className="button button-primary">
+            Pesquisar
+          </button>
+        </div>
+      </form>
 
       <div className={`status ${status ? `status-${status.tone}` : ''}`} role="status" aria-live="polite">
         {status?.text}
@@ -119,7 +279,7 @@ export function UtilizadoresAdminPage({ utilizadorAtualId }: Props) {
       )}
 
       {loading && <p>A carregar os utilizadores…</p>}
-      {!loading && !loadError && utilizadores.length === 0 && <p>Ainda não há utilizadores registados.</p>}
+      {!loading && !loadError && utilizadores.length === 0 && <p>Nenhum utilizador corresponde à pesquisa.</p>}
 
       {utilizadores.length > 0 && (
         <table className="data-table subsection">
@@ -129,6 +289,7 @@ export function UtilizadoresAdminPage({ utilizadorAtualId }: Props) {
               <th scope="col">Utilizador</th>
               <th scope="col">Papéis</th>
               <th scope="col">Atribuir papel</th>
+              <th scope="col">Conta</th>
             </tr>
           </thead>
           <tbody>
@@ -141,7 +302,6 @@ export function UtilizadoresAdminPage({ utilizadorAtualId }: Props) {
                     {utilizador.nome_visivel}
                     {utilizador.id === utilizadorAtualId && <span className="badge">tu</span>}
                     {utilizador.email && <div className="field-help">{utilizador.email}</div>}
-                    {utilizador.estado_conta === 'suspensa' && <div className="field-help">Conta suspensa</div>}
                   </th>
                   <td>
                     {utilizador.papeis.length === 0 ? (
@@ -205,6 +365,7 @@ export function UtilizadoresAdminPage({ utilizadorAtualId }: Props) {
                       <span className="field-help">Já tem todos os papéis</span>
                     )}
                   </td>
+                  <td>{renderConta(utilizador)}</td>
                 </tr>
               )
             })}

@@ -3,7 +3,14 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from backend.app.modules.materials.models import (
     DESCRICAO_MAX_LENGTH,
@@ -20,6 +27,19 @@ Descricao = Annotated[
     str, StringConstraints(strip_whitespace=True, max_length=DESCRICAO_MAX_LENGTH)
 ]
 ANO_LETIVO = re.compile(r"^(\d{4})/(\d{4})$")
+
+
+def normalizar_ano_letivo(value: str | None) -> str | None:
+    if value is None or not value.strip():
+        return None
+    match = ANO_LETIVO.match(value.strip())
+    if not match or int(match.group(2)) != int(match.group(1)) + 1:
+        raise ValueError("Use the format YYYY/YYYY with consecutive years, e.g. 2026/2027.")
+    return match.group(0)
+
+
+def normalizar_descricao(value: str | None) -> str | None:
+    return value or None
 
 
 class MaterialCreate(BaseModel):
@@ -51,17 +71,44 @@ class MaterialCreate(BaseModel):
     @field_validator("descricao")
     @classmethod
     def descricao_vazia_fica_nula(cls, value: str | None) -> str | None:
-        return value or None
+        return normalizar_descricao(value)
 
     @field_validator("ano_letivo")
     @classmethod
     def ano_letivo_valido(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
-            return None
-        match = ANO_LETIVO.match(value.strip())
-        if not match or int(match.group(2)) != int(match.group(1)) + 1:
-            raise ValueError("Use the format YYYY/YYYY with consecutive years, e.g. 2026/2027.")
-        return match.group(0)
+        return normalizar_ano_letivo(value)
+
+
+class MaterialUpdate(BaseModel):
+    """Campos editáveis de metadados; relações e autoria têm operações próprias."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [{"titulo": "Resumo atualizado", "descricao": "Capítulos revistos"}]
+        },
+    )
+
+    titulo: Titulo = Field(default=None)  # type: ignore[assignment]
+    descricao: Descricao | None = None
+    categoria: CategoriaMaterial = Field(default=None)  # type: ignore[assignment]
+    ano_letivo: str | None = None
+
+    @model_validator(mode="after")
+    def campos_validos(self) -> "MaterialUpdate":
+        if not self.model_fields_set:
+            raise ValueError("At least one metadata field must be provided.")
+        return self
+
+    @field_validator("descricao")
+    @classmethod
+    def descricao_vazia_fica_nula(cls, value: str | None) -> str | None:
+        return normalizar_descricao(value)
+
+    @field_validator("ano_letivo")
+    @classmethod
+    def ano_letivo_valido(cls, value: str | None) -> str | None:
+        return normalizar_ano_letivo(value)
 
 
 class AssociacaoUpdate(BaseModel):
@@ -138,6 +185,8 @@ class MaterialResumoRead(BaseModel):
                             "tamanho_bytes": 24576,
                         },
                     },
+                    "pode_sugerir": True,
+                    "pode_editar_metadados": True,
                 }
             ]
         }
@@ -153,6 +202,9 @@ class MaterialResumoRead(BaseModel):
     topico_id: uuid.UUID
     publicado_em: datetime
     versao_atual: VersaoResumoRead
+    # Calculado para o utilizador autenticado (US-045): mostra ou esconde «Sugerir alteração».
+    pode_sugerir: bool
+    pode_editar_metadados: bool
 
 
 class MaterialSearchRead(BaseModel):
@@ -170,3 +222,12 @@ class MaterialSearchRead(BaseModel):
     topico_id: uuid.UUID
     autor_id: uuid.UUID | None
     publicado_em: datetime
+class DownloadRead(BaseModel):
+    """URL temporário para descarregar o ficheiro original (US-030)."""
+
+    url: str
+    expira_em: datetime
+    nome_original: str
+    tipo: str
+    tamanho_bytes: int
+    sha256: str

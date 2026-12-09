@@ -41,8 +41,8 @@ app = FastAPI(
         {
             "name": "materials",
             "description": (
-                "Publicação de materiais e consulta de resumos por tópico. A listagem não fornece "
-                "conteúdo binário nem URLs de download."
+                "Publicação de materiais, consulta de resumos por tópico e download do ficheiro "
+                "original. A listagem não fornece URLs de download: pedem-se a /{id}/download."
             ),
         },
         {"name": "health", "description": "Estado da API e das suas dependências."},

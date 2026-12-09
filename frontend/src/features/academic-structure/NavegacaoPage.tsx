@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../services/api/client'
+import { BotaoDescarregar } from '../materiais/BotaoDescarregar'
 import {
   listAnosLetivos,
   listCursos,
@@ -15,6 +16,9 @@ import {
   type Topico,
   type UnidadeCurricular,
 } from './api'
+import { SugerirAlteracao } from '../suggestions/SugerirAlteracao'
+import { EditarMetadadosMaterialForm } from '../materiais/EditarMetadadosMaterialForm'
+import type { CategoriaMaterial } from '../materiais/api'
 
 type Carregamento<T> = { data: T; loading: boolean; error: string | null }
 
@@ -97,6 +101,8 @@ export function NavegacaoPage() {
   const [semestreId, setSemestreId] = useState('')
   const [uc, setUc] = useState<UnidadeCurricular | null>(null)
   const [topico, setTopico] = useState<Topico | null>(null)
+  const [materialEmEdicao, setMaterialEmEdicao] = useState<MaterialResumo | null>(null)
+  const [refreshMateriais, setRefreshMateriais] = useState(0)
 
   const cursos = useCarregar<Curso>('cursos', listCursos)
   const anos = useCarregar<AnoLetivo>(curso ? 'anos' : null, listAnosLetivos)
@@ -106,7 +112,10 @@ export function NavegacaoPage() {
     () => listUnidadesDoCurso(curso!.id, anoId || undefined, semestreId || undefined),
   )
   const topicos = useCarregar<Topico>(uc?.id ?? null, () => listTopicos(uc!.id))
-  const materiais = useCarregar<MaterialResumo>(topico?.id ?? null, () => listMateriaisDoTopico(topico!.id))
+  const materiais = useCarregar<MaterialResumo>(
+    topico ? `${topico.id}:${refreshMateriais}` : null,
+    () => listMateriaisDoTopico(topico!.id),
+  )
 
   function irParaCursos() {
     setCurso(null)
@@ -132,6 +141,7 @@ export function NavegacaoPage() {
 
   function irParaTopico(next: Topico) {
     setTopico(next)
+    setMaterialEmEdicao(null)
     focusLater('navegacao-titulo-nivel')
   }
 
@@ -285,6 +295,26 @@ export function NavegacaoPage() {
             aCarregar="A carregar as notas de estudo…"
             vazio="Este tópico ainda não tem notas de estudo publicadas."
           />
+          {materialEmEdicao && (
+            <div>
+              <EditarMetadadosMaterialForm
+                key={materialEmEdicao.id}
+                material={{
+                  id: materialEmEdicao.id,
+                  titulo: materialEmEdicao.titulo,
+                  descricao: materialEmEdicao.descricao,
+                  categoria: materialEmEdicao.categoria as CategoriaMaterial,
+                  ano_letivo: materialEmEdicao.ano_letivo,
+                }}
+                onUpdated={() => {
+                  setRefreshMateriais((version) => version + 1)
+                }}
+              />
+              <button type="button" className="button-link" onClick={() => setMaterialEmEdicao(null)}>
+                Cancelar edição
+              </button>
+            </div>
+          )}
           {materiais.data.length > 0 && (
             <ul className="nav-list">
               {materiais.data.map((material) => (
@@ -297,6 +327,25 @@ export function NavegacaoPage() {
                     {formatarData(material.publicado_em)} · versão {material.versao_atual.numero} (
                     {material.versao_atual.ficheiro.nome_original})
                   </p>
+                  <div className="row-actions">
+                    <BotaoDescarregar
+                      materialId={material.id}
+                      titulo={material.titulo}
+                      nomeFicheiro={material.versao_atual.ficheiro.nome_original}
+                    />
+                    {material.pode_editar_metadados && (
+                      <button
+                        type="button"
+                        className="button-link"
+                        onClick={() => setMaterialEmEdicao(material)}
+                      >
+                        Editar metadados
+                      </button>
+                    )}
+                    {material.pode_sugerir && (
+                      <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

@@ -49,6 +49,18 @@ class FakeStorage:
     async def delete(self, object_key) -> None:
         self.deleted.append(object_key)
 
+    async def exists(self, object_key) -> bool:
+        return object_key in self.uploads
+
+    async def presigned_download(self, object_key, expires, *, file_name=None, content_type=None):
+        self.presigned = {
+            "key": object_key,
+            "expires": expires,
+            "nome": file_name,
+            "tipo": content_type,
+        }
+        return f"https://ficheiros.example/{object_key}?assinatura=x"
+
 
 @pytest.fixture
 def storage() -> FakeStorage:
@@ -97,6 +109,12 @@ async def publicar(client: AsyncClient, estrutura, *, h=None, files=None, **extr
         data=form(estrutura, **extra),
         files=files or ficheiro(),
         headers=headers() if h is None else h,
+    )
+
+
+async def atualizar(client: AsyncClient, material_id: str, dados: dict, *, h=None):
+    return await client.patch(
+        f"{URL}/{material_id}", json=dados, headers=headers() if h is None else h
     )
 
 
@@ -881,3 +899,142 @@ async def test_pesquisa_com_uc_inexistente(
 
     assert resposta.status_code == 200, resposta.text
     assert resposta.json() == []
+
+
+async def test_atualiza_metadados_sem_alterar_ficheiro_versao_ou_associacoes(
+    client: AsyncClient,
+    material: dict,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        session.add(AnoLetivo(ano_inicio=2026, ano_fim=2027))
+        await session.commit()
+    antes = dict(material)
+    uploads_antes = dict(storage.uploads)
+
+    response = await atualizar(
+        client,
+        material["id"],
+        {
+            "titulo": "Resumo revisto",
+            "descricao": "Conteúdo corrigido",
+            "categoria": "exercicios",
+            "ano_letivo": "2026/2027",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    atual = response.json()
+    assert (atual["titulo"], atual["descricao"], atual["categoria"]) == (
+        "Resumo revisto",
+        "Conteúdo corrigido",
+        "exercicios",
+    )
+    campos_protegidos = (
+        "id", "origem", "estado", "uc_id", "topico_id", "autor_id", "publicado_em", "versao_atual"
+    )
+    for campo in campos_protegidos:
+        assert atual[campo] == antes[campo]
+    assert storage.uploads == uploads_antes
+
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        assert guardado.ano_letivo_id is not None
+        versoes = (await session.scalars(select(VersaoMaterial))).all()
+        assert len(versoes) == 1
+
+
+async def test_patch_parcial_preserva_campos_omitidos(
+    client: AsyncClient, material: dict
+) -> None:
+    response = await atualizar(client, material["id"], {"titulo": "Só título novo"})
+    assert response.status_code == 200
+    assert response.json()["titulo"] == "Só título novo"
+    assert response.json()["descricao"] == material["descricao"]
+    assert response.json()["categoria"] == material["categoria"]
+    assert response.json()["ano_letivo"] == material["ano_letivo"]
+
+
+async def test_patch_limpa_descricao_e_ano_letivo_com_null(
+    client: AsyncClient, material: dict, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    response = await atualizar(
+        client, material["id"], {"descricao": None, "ano_letivo": None}
+    )
+    assert response.status_code == 200
+    assert response.json()["descricao"] is None
+    assert response.json()["ano_letivo"] is None
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        assert guardado.ano_letivo_id is None
+
+
+@pytest.mark.parametrize(
+    "dados",
+    [
+        {},
+        {"titulo": None},
+        {"titulo": "  "},
+        {"categoria": None},
+        {"categoria": "receita"},
+        {"ano_letivo": "2026/2028"},
+        {"ano_letivo": "2030/2031"},
+        {"autor_id": str(AUTOR)},
+        {"origem": "elearning"},
+        {"publicado_em": "2026-01-01T00:00:00Z"},
+        {"uc_id": str(uuid.uuid4())},
+        {"topico_id": str(uuid.uuid4())},
+    ],
+)
+async def test_rejeita_patch_vazio_invalido_ou_de_campos_protegidos(
+    client: AsyncClient, material: dict, dados: dict
+) -> None:
+    response = await atualizar(client, material["id"], dados)
+    assert response.status_code == 422
+
+
+async def test_nao_autor_nao_pode_editar_metadados(
+    client: AsyncClient, material: dict
+) -> None:
+    response = await atualizar(client, material["id"], {"titulo": "Alterado"}, h=headers("docente"))
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Only the author can edit metadata."
+    response_admin = await atualizar(
+        client, material["id"], {"titulo": "Alterado"}, h=headers("administrador")
+    )
+    assert response_admin.status_code == 403
+
+
+async def test_patch_material_removido_inexistente_e_sem_sessao(
+    client: AsyncClient,
+    material: dict,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        guardado.estado = EstadoMaterial.REMOVIDO
+        await session.commit()
+    response = await atualizar(client, material["id"], {"titulo": "Alterado"})
+    assert response.status_code == 409
+    response = await atualizar(client, str(uuid.uuid4()), {"titulo": "Alterado"})
+    assert response.status_code == 404
+    response = await atualizar(
+        client, material["id"], {"titulo": "Alterado"}, h=headers(autor=None)
+    )
+    assert response.status_code == 401
+
+
+async def test_resumo_indica_edicao_sem_expor_autor_id(
+    client: AsyncClient, storage: FakeStorage, material: dict, estrutura
+) -> None:
+    response = await client.get(f"{URL}?topico_id={estrutura['topico']}", headers=headers())
+    assert response.status_code == 200
+    body = response.json()[0]
+    assert body["pode_editar_metadados"] is True
+    assert "autor_id" not in body
+    outro = await client.get(
+        f"{URL}?topico_id={estrutura['topico']}", headers=headers("docente")
+    )
+    assert outro.json()[0]["pode_editar_metadados"] is False
