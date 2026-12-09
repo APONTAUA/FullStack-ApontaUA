@@ -17,6 +17,7 @@ import {
   type UnidadeCurricular,
 } from './api'
 import { SugerirAlteracao } from '../suggestions/SugerirAlteracao'
+import { PedirRevisao } from '../review-requests/PedirRevisao'
 
 type Carregamento<T> = { data: T; loading: boolean; error: string | null }
 
@@ -304,8 +305,12 @@ export function NavegacaoPage() {
                     titulo={material.titulo}
                     nomeFicheiro={material.versao_atual.ficheiro.nome_original}
                   />
+                  {/* Sugerir e pedir revisão seguem a mesma regra (suggestions/regras.py). */}
                   {material.pode_sugerir && (
-                    <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
+                    <>
+                      <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
+                      <PedirRevisao materialId={material.id} materialTitulo={material.titulo} />
+                    </>
                   )}
                 </li>
               ))}
