@@ -57,6 +57,16 @@ async def listar(session: AsyncSession) -> list[Representante]:
     return [Representante(u, por_utilizador.get(u.id, [])) for u in utilizadores]
 
 
+async def ambitos_de(session: AsyncSession, utilizador_id: uuid.UUID) -> list[AmbitoRepresentante]:
+    """Os cursos e UC de um representante (US-012)."""
+    ambitos = await session.scalars(
+        select(AmbitoRepresentante)
+        .where(AmbitoRepresentante.utilizador_id == utilizador_id)
+        .order_by(AmbitoRepresentante.atribuido_em)
+    )
+    return list(ambitos)
+
+
 def _registar(
     session: AsyncSession,
     operacao: Operacao,

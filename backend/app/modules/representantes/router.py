@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db_session
-from backend.app.core.permissions import Papel, UtilizadorAutenticado, require_roles
+from backend.app.core.permissions import CurrentUser, Papel, UtilizadorAutenticado, require_roles
 from backend.app.modules.representantes import service
 from backend.app.modules.representantes.schemas import (
     AmbitoCreate,
@@ -33,6 +33,20 @@ async def listar(session: Session, _: Administrador) -> list[RepresentanteRead]:
         )
         for r in await service.listar(session)
     ]
+
+
+@router.get(
+    "/me",
+    response_model=list[AmbitoRead],
+    summary="Lista os cursos e UC pelos quais o utilizador autenticado responde",
+    description=(
+        "US-012: serve para a interface mostrar só as ações de gestão permitidas. Quem não é "
+        "representante recebe uma lista vazia. O backend volta a verificar o âmbito em cada "
+        "operação."
+    ),
+)
+async def os_meus_ambitos(session: Session, utilizador: CurrentUser) -> list[AmbitoRead]:
+    return [AmbitoRead.model_validate(a) for a in await service.ambitos_de(session, utilizador.id)]
 
 
 @router.post(

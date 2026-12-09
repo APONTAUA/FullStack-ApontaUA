@@ -13,8 +13,10 @@ import {
   type UnidadeCurricular,
 } from './api'
 import { TopicoForm, type TopicoFormErrors } from './TopicoForm'
+import { abrangeUc, listMeusAmbitos, type Ambito } from '../representantes/api'
 
 type Props = {
+  /** Administrador: gere os tópicos de todas as UC. */
   canManage: boolean
 }
 
@@ -25,7 +27,7 @@ const NOME_REPETIDO = 'Já existe um tópico com este nome nesta unidade curricu
 function describeError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Tens de iniciar sessão para ver os tópicos.'
-    if (error.status === 403) return 'Só os administradores podem gerir tópicos.'
+    if (error.status === 403) return 'Só podes gerir os tópicos das unidades curriculares que representas.'
     if (error.status === 404) return 'Este tópico ou unidade curricular já não existe. A lista foi atualizada.'
   }
   return 'Não foi possível contactar o servidor. Tenta novamente.'
@@ -50,6 +52,23 @@ export function TopicosAdminPage({ canManage }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editErrors, setEditErrors] = useState<TopicoFormErrors>({})
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const [ambitos, setAmbitos] = useState<Ambito[]>([])
+
+  // US-012: um representante gere só as UC do seu âmbito. O backend volta a verificar.
+  useEffect(() => {
+    if (canManage) return
+    let active = true
+    listMeusAmbitos()
+      .then((data) => {
+        if (active) setAmbitos(data)
+      })
+      .catch(() => {
+        if (active) setAmbitos([])
+      })
+    return () => {
+      active = false
+    }
+  }, [canManage])
 
   useEffect(() => {
     let active = true
@@ -186,6 +205,7 @@ export function TopicosAdminPage({ canManage }: Props) {
   }
 
   const ucSelecionada = unidades.find((uc) => uc.id === ucId)
+  const podeGerir = ucSelecionada ? canManage || abrangeUc(ambitos, ucSelecionada) : false
 
   return (
     <section aria-labelledby="topicos-titulo" className="card">
@@ -225,7 +245,7 @@ export function TopicosAdminPage({ canManage }: Props) {
 
       {ucSelecionada && (
         <>
-          {canManage && (
+          {podeGerir && (
             <section aria-labelledby="novo-topico-titulo" className="subsection">
               <h3 id="novo-topico-titulo">Adicionar tópico a {ucSelecionada.nome}</h3>
               <TopicoForm
@@ -266,7 +286,7 @@ export function TopicosAdminPage({ canManage }: Props) {
                           <strong>{topico.nome}</strong>
                           {topico.descricao && <p>{topico.descricao}</p>}
                         </div>
-                        {canManage &&
+                        {podeGerir &&
                           (confirmingId === topico.id ? (
                             <div
                               className="row-actions"
