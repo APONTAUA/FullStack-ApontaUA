@@ -149,14 +149,22 @@ describe('NavegacaoPage', () => {
     expect(await screen.findByText(/foram atualizados/)).toBeInTheDocument()
     const patchIndex = requisicoes.findIndex((_, index) => pedidos[index].endsWith('/materiais/m1'))
     expect(requisicoes[patchIndex].method).toBe('PATCH')
-    expect(JSON.parse(String(requisicoes[patchIndex].body))).toEqual({
-      titulo: 'Resumo revisto',
-      descricao: 'Capítulos 1 a 3',
-      categoria: 'apontamentos',
-      ano_letivo: '2026/2027',
-    })
+    expect(JSON.parse(String(requisicoes[patchIndex].body))).toEqual({ titulo: 'Resumo revisto' })
     expect(String(requisicoes[patchIndex].body)).not.toMatch(/ficheiro|autor_id|uc_id|topico_id/)
     expect(within(editor).queryByLabelText('Ficheiro')).not.toBeInTheDocument()
+  })
+
+  it('não envia um PATCH quando o formulário é guardado sem alterações', async () => {
+    await abrirCurso()
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar metadados' }))
+
+    const editor = screen.getByRole('region', { name: 'Editar metadados do material' })
+    fireEvent.click(within(editor).getByRole('button', { name: 'Guardar metadados' }))
+
+    expect(await screen.findByText('Não foram detetadas alterações aos metadados.')).toBeInTheDocument()
+    expect(pedidos.some((url) => url.endsWith('/materiais/m1'))).toBe(false)
   })
 
   it('mostra um erro quando o servidor falha', async () => {

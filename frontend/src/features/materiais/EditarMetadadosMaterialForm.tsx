@@ -48,16 +48,31 @@ export function EditarMetadadosMaterialForm({
     setSubmitting(true)
 
     const values = new FormData(event.currentTarget)
-    const dados = {
+    const valores = {
       titulo: String(values.get('titulo') ?? '').trim(),
       descricao: String(values.get('descricao') ?? '').trim() || null,
       categoria: String(values.get('categoria')) as CategoriaMaterial,
       ano_letivo: String(values.get('ano_letivo') ?? '').trim() || null,
     }
+    const dados: Partial<{
+      titulo: string
+      descricao: string | null
+      categoria: CategoriaMaterial
+      ano_letivo: string | null
+    }> = {}
+
+    if (valores.titulo !== material.titulo) dados.titulo = valores.titulo
+    if (valores.descricao !== material.descricao) dados.descricao = valores.descricao
+    if (valores.categoria !== material.categoria) dados.categoria = valores.categoria
+    if (valores.ano_letivo !== material.ano_letivo) dados.ano_letivo = valores.ano_letivo
 
     try {
+      if (Object.keys(dados).length === 0) {
+        setSuccess('Não foram detetadas alterações aos metadados.')
+        return
+      }
       await atualizarMaterial(material.id, dados)
-      setSuccess(`Os metadados de “${dados.titulo}” foram atualizados.`)
+      setSuccess(`Os metadados de “${valores.titulo}” foram atualizados.`)
       onUpdated()
     } catch (requestError) {
       setError(mensagemErro(requestError))

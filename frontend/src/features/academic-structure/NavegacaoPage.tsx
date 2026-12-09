@@ -17,8 +17,8 @@ import {
   type UnidadeCurricular,
 } from './api'
 import { SugerirAlteracao } from '../suggestions/SugerirAlteracao'
-import { EditarMetadadosMaterialForm } from '../materials/EditarMetadadosMaterialForm'
-import type { CategoriaMaterial } from '../materials/api'
+import { EditarMetadadosMaterialForm } from '../materiais/EditarMetadadosMaterialForm'
+import type { CategoriaMaterial } from '../materiais/api'
 
 type Carregamento<T> = { data: T; loading: boolean; error: string | null }
 
@@ -327,23 +327,25 @@ export function NavegacaoPage() {
                     {formatarData(material.publicado_em)} · versão {material.versao_atual.numero} (
                     {material.versao_atual.ficheiro.nome_original})
                   </p>
-                  <BotaoDescarregar
-                    materialId={material.id}
-                    titulo={material.titulo}
-                    nomeFicheiro={material.versao_atual.ficheiro.nome_original}
-                  />
-                  {material.pode_editar_metadados && (
-                    <button
-                      type="button"
-                      className="button-link"
-                      onClick={() => setMaterialEmEdicao(material)}
-                    >
-                      Editar metadados
-                    </button>
-                  )}
-                  {material.pode_sugerir && (
-                    <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
-                  )}
+                  <div className="row-actions">
+                    <BotaoDescarregar
+                      materialId={material.id}
+                      titulo={material.titulo}
+                      nomeFicheiro={material.versao_atual.ficheiro.nome_original}
+                    />
+                    {material.pode_editar_metadados && (
+                      <button
+                        type="button"
+                        className="button-link"
+                        onClick={() => setMaterialEmEdicao(material)}
+                      >
+                        Editar metadados
+                      </button>
+                    )}
+                    {material.pode_sugerir && (
+                      <SugerirAlteracao materialId={material.id} materialTitulo={material.titulo} />
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
