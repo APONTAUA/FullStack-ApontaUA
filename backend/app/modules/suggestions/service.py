@@ -5,6 +5,7 @@ import uuid
 from dataclasses import dataclass
 
 from fastapi import UploadFile
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.materials.formats import nome_seguro, tipo_do_ficheiro
@@ -17,7 +18,7 @@ from backend.app.modules.materials.service import (
     _ler_ficheiro,
 )
 from backend.app.modules.storage.models import StoredFile
-from backend.app.modules.suggestions.models import Sugestao
+from backend.app.modules.suggestions.models import EstadoSugestao, Sugestao
 from backend.app.modules.suggestions.schemas import SugestaoCreate
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,13 @@ class MaterialSemAutor(Exception):
 @dataclass(frozen=True)
 class Submissao:
     sugestao: Sugestao
+    anexo: StoredFile | None
+
+
+@dataclass(frozen=True)
+class SugestaoRecebida:
+    sugestao: Sugestao
+    material: Material
     anexo: StoredFile | None
 
 
@@ -106,3 +114,25 @@ async def submeter_sugestao(
 
     await session.refresh(sugestao)
     return Submissao(sugestao=sugestao, anexo=guardado)
+
+
+async def listar_recebidas(
+    session: AsyncSession,
+    autor_id: uuid.UUID,
+    estado: EstadoSugestao | None = None,
+) -> list[SugestaoRecebida]:
+    """US-046, critério 1: as sugestões feitas aos materiais do autor, das mais recentes primeiro.
+
+    As já decididas continuam na lista: o histórico é preservado (RN-086).
+    """
+    consulta = (
+        select(Sugestao, Material, StoredFile)
+        .join(Material, Material.id == Sugestao.material_id)
+        .outerjoin(StoredFile, StoredFile.id == Sugestao.anexo_id)
+        .where(Material.autor_id == autor_id)
+        .order_by(Sugestao.submetida_em.desc(), Sugestao.id)
+    )
+    if estado is not None:
+        consulta = consulta.where(Sugestao.estado == estado)
+    linhas = await session.execute(consulta)
+    return [SugestaoRecebida(*linha) for linha in linhas.all()]

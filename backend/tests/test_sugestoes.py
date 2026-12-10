@@ -212,3 +212,50 @@ async def test_lista_sem_autor_nao_permite_sugerir(
     )
     assert resposta.status_code == 200
     assert resposta.json()[0]["pode_editar_metadados"] is False
+
+
+RECEBIDAS = "/api/v1/sugestoes/recebidas"
+
+
+# US-046, critério 1: o autor vê as sugestões feitas aos seus materiais.
+async def test_autor_ve_as_sugestoes_recebidas(client: AsyncClient, material) -> None:
+    for _ in range(2):
+        resposta = await client.post(url(material), data=DADOS, headers=headers())
+        assert resposta.status_code == 201, resposta.text
+
+    response = await client.get(RECEBIDAS, headers=headers(AUTOR))
+
+    assert response.status_code == 200, response.text
+    recebidas = response.json()
+    assert len(recebidas) == 2
+    for item in recebidas:
+        assert item["material_titulo"] == "Resumo de requisitos"
+        assert item["estado"] == "pendente"
+        assert item["decidida_em"] is None
+
+
+async def test_nao_ve_sugestoes_de_materiais_de_outros(client: AsyncClient, material) -> None:
+    resposta = await client.post(url(material), data=DADOS, headers=headers())
+    assert resposta.status_code == 201, resposta.text
+
+    response = await client.get(RECEBIDAS, headers=headers(OUTRO))
+
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+
+
+async def test_filtra_as_recebidas_pelo_estado(client: AsyncClient, material) -> None:
+    resposta = await client.post(url(material), data=DADOS, headers=headers())
+    assert resposta.status_code == 201, resposta.text
+
+    pendentes = await client.get(RECEBIDAS, params={"estado": "pendente"}, headers=headers(AUTOR))
+    aceites = await client.get(RECEBIDAS, params={"estado": "aceite"}, headers=headers(AUTOR))
+
+    assert len(pendentes.json()) == 1
+    assert aceites.json() == []
+
+
+async def test_recebidas_sem_autenticacao_devolve_401(client: AsyncClient) -> None:
+    response = await client.get(RECEBIDAS)
+
+    assert response.status_code == 401

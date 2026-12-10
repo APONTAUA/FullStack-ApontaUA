@@ -34,4 +34,11 @@ class SugestaoRead(BaseModel):
     descricao: str
     estado: EstadoSugestao
     submetida_em: datetime
+    decidida_em: datetime | None = None
     anexo: FicheiroRead | None
+
+
+class SugestaoRecebidaRead(SugestaoRead):
+    """Uma sugestão vista pelo autor do material (US-046)."""
+
+    material_titulo: str
