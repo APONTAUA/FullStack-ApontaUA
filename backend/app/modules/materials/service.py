@@ -14,6 +14,7 @@ from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
 from backend.app.modules.materials.formats import nome_seguro, tipo_do_ficheiro
 from backend.app.modules.materials.models import (
+    CategoriaMaterial,
     EstadoMaterial,
     Material,
     OrigemMaterial,
@@ -260,6 +261,7 @@ async def pesquisar_materiais(
     pesquisa: str,
     *,
     uc_id: uuid.UUID | None = None,
+    categoria: CategoriaMaterial | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> list[tuple[Material, uuid.UUID]]:
@@ -280,6 +282,9 @@ async def pesquisar_materiais(
 
     if uc_id is not None:
         condicoes.append(Topico.uc_id == uc_id)
+
+    if categoria is not None:
+        condicoes.append(Material.categoria == categoria)
 
     consulta = (
         select(Material, Topico.uc_id)

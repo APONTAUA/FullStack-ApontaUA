@@ -906,6 +906,111 @@ async def test_pesquisa_com_uc_inexistente(
     assert resposta.json() == []
 
 
+
+# --- US-035 — Filtrar pesquisa por categoria ---
+
+
+@pytest.mark.parametrize(
+    "categoria",
+    ["apontamentos", "apresentacao", "exercicios", "exame", "solucoes"],
+)
+async def test_pesquisa_filtra_categoria_e_permite_remover_filtro(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    categoria: str,
+) -> None:
+    outra_categoria = "exame" if categoria == "exercicios" else "exercicios"
+
+    primeiro = await publicar(
+        client, estrutura, titulo="Algoritmos primeiro", categoria=categoria
+    )
+    segundo = await publicar(
+        client, estrutura, titulo="Algoritmos segundo", categoria=outra_categoria
+    )
+    assert primeiro.status_code == 201, primeiro.text
+    assert segundo.status_code == 201, segundo.text
+
+    url = f"{URL}/pesquisa"
+
+    filtrada = await client.get(
+        url, params={"q": "algoritmos", "categoria": categoria}, headers=headers()
+    )
+    assert filtrada.status_code == 200, filtrada.text
+    assert [item["id"] for item in filtrada.json()] == [primeiro.json()["id"]]
+
+    sem_filtro = await client.get(
+        url, params={"q": "algoritmos"}, headers=headers()
+    )
+    assert sem_filtro.status_code == 200
+    assert {item["id"] for item in sem_filtro.json()} == {
+        primeiro.json()["id"],
+        segundo.json()["id"],
+    }
+
+
+async def test_pesquisa_combina_categoria_e_unidade_curricular(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+) -> None:
+    primeiro = await publicar(
+        client, estrutura, titulo="Algoritmos A", categoria="apontamentos"
+    )
+    segundo = await publicar(
+        client,
+        estrutura,
+        titulo="Algoritmos B",
+        categoria="apontamentos",
+        uc_id=str(estrutura["outra_uc"]),
+        topico_id=str(estrutura["topico_outra"]),
+    )
+    terceiro = await publicar(
+        client,
+        estrutura,
+        titulo="Algoritmos C",
+        categoria="exercicios",
+        uc_id=str(estrutura["outra_uc"]),
+        topico_id=str(estrutura["topico_outra"]),
+    )
+    assert all(r.status_code == 201 for r in (primeiro, segundo, terceiro))
+
+    url = f"{URL}/pesquisa"
+
+    resposta = await client.get(
+        url,
+        params={
+            "q": "algoritmos",
+            "uc_id": str(estrutura["outra_uc"]),
+            "categoria": "apontamentos",
+        },
+        headers=headers(),
+    )
+    assert resposta.status_code == 200, resposta.text
+    assert [item["id"] for item in resposta.json()] == [segundo.json()["id"]]
+
+    sem_resultados = await client.get(
+        url,
+        params={
+            "q": "algoritmos",
+            "uc_id": str(estrutura["uc"]),
+            "categoria": "exercicios",
+        },
+        headers=headers(),
+    )
+    assert sem_resultados.status_code == 200
+    assert sem_resultados.json() == []
+
+
+async def test_pesquisa_rejeita_categoria_invalida(client: AsyncClient) -> None:
+    resposta = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "algoritmos", "categoria": "categoria_invalida"},
+        headers=headers(),
+    )
+    assert resposta.status_code == 422
+
+
 async def test_atualiza_metadados_sem_alterar_ficheiro_versao_ou_associacoes(
     client: AsyncClient,
     material: dict,
