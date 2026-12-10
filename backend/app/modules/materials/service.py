@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import io
 import logging
@@ -12,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
+from backend.app.modules.materials.formats import (
+    MarkdownCodificacaoInvalida as MarkdownUTF8Invalido,
+)
 from backend.app.modules.materials.formats import nome_seguro, tipo_do_ficheiro, validar_conteudo
 from backend.app.modules.materials.models import (
     EstadoMaterial,
@@ -65,6 +69,10 @@ class AnoLetivoNaoEncontrado(Exception):
 
 
 class FormatoNaoSuportado(Exception):
+    pass
+
+
+class MarkdownCodificacaoInvalida(Exception):
     pass
 
 
@@ -167,7 +175,13 @@ async def publicar_material(
     if tipo is None:
         raise FormatoNaoSuportado
     conteudo, tamanho, sha256 = await _ler_ficheiro(ficheiro, max_bytes)
-    if not validar_conteudo(nome, conteudo.getvalue(), ficheiro.content_type):
+    try:
+        conteudo_valido = await asyncio.to_thread(
+            validar_conteudo, nome, conteudo.getvalue(), ficheiro.content_type
+        )
+    except MarkdownUTF8Invalido:
+        raise MarkdownCodificacaoInvalida from None
+    if not conteudo_valido:
         raise FormatoNaoSuportado
 
     material_id = uuid.uuid4()

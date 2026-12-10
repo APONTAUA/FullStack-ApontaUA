@@ -79,6 +79,10 @@ ERROS = {
         status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
         f"Unsupported file format. Accepted formats: {FORMATOS}.",
     ),
+    service.MarkdownCodificacaoInvalida: (
+        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        "O ficheiro Markdown deve estar codificado em UTF-8.",
+    ),
     service.FicheiroVazio: (status.HTTP_422_UNPROCESSABLE_CONTENT, "The file is empty."),
     service.FicheiroDemasiadoGrande: (
         status.HTTP_413_CONTENT_TOO_LARGE,

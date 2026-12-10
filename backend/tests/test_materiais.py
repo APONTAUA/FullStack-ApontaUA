@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from backend.app.core.database import get_db_session
 from backend.app.main import app
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
+from backend.app.modules.materials import service
 from backend.app.modules.materials.models import (
     EstadoMaterial,
     Material,
@@ -26,7 +28,7 @@ from backend.app.modules.materials.models import (
 from backend.app.modules.materials.router import get_armazenamento
 from backend.app.modules.storage.models import StoredFile
 from backend.tests.apoio import AUTOR, como
-from backend.tests.apoio_formatos import formatos_validos, pdf_valido
+from backend.tests.apoio_formatos import formatos_validos, pdf_com_prefixo, pdf_valido
 
 URL = "/api/v1/materiais"
 PDF = pdf_valido()
@@ -302,6 +304,31 @@ async def test_publica_ficheiros_representativos_com_metadata_e_bytes_originais(
     assert hashlib.sha256(guardado["data"]).hexdigest() == registo["sha256"]
 
 
+async def test_publica_e_preserva_pdf_jpeg_e_png_com_bytes_adicionais(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    pdf = (FIXTURES / "sample.pdf").read_bytes()
+    jpeg = (FIXTURES / "sample.jpg").read_bytes()
+    png = (FIXTURES / "sample.png").read_bytes()
+    casos = [
+        ("capa.pdf", pdf_com_prefixo(pdf, b"\xef\xbb\xbf"), "application/pdf"),
+        ("anotacoes.pdf", pdf + b"\x00padding e texto apos EOF", "application/pdf"),
+        ("motion.jpeg", jpeg + b"\x00dados anexados de Motion Photo", "image/jpeg"),
+        ("figura.png", png + b"\x00dados posteriores ao IEND", "image/png"),
+    ]
+    for nome, original, mime in casos:
+        response = await publicar(client, estrutura, files=ficheiro(nome, original, mime))
+        assert response.status_code == 201, response.text
+        guardado = next(iter(storage.uploads.values()))
+        assert guardado["data"] == original
+        assert guardado["length"] == len(original)
+        assert guardado["sha256"] == hashlib.sha256(original).hexdigest()
+        dados = response.json()["versao_atual"]["ficheiro"]
+        assert dados["tamanho_bytes"] == len(original)
+        assert dados["sha256"] == hashlib.sha256(original).hexdigest()
+        storage.uploads.clear()
+
+
 async def test_rejeita_extensao_e_mime_incompativeis(
     client: AsyncClient, storage: FakeStorage, estrutura
 ) -> None:
@@ -313,6 +340,36 @@ async def test_rejeita_extensao_e_mime_incompativeis(
     )
 
     assert response.status_code == 415
+
+
+async def test_validacao_de_conteudo_corre_fora_do_event_loop(
+    client: AsyncClient, storage: FakeStorage, estrutura, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread_ids: list[int] = []
+    thread_do_teste = threading.get_ident()
+
+    def validar(*_args) -> bool:
+        thread_ids.append(threading.get_ident())
+        return False
+
+    monkeypatch.setattr(service, "validar_conteudo", validar)
+    response = await publicar(client, estrutura)
+
+    assert response.status_code == 415
+    assert len(thread_ids) == 1
+    assert thread_ids[0] != thread_do_teste
+
+
+async def test_markdown_nao_utf8_tem_mensagem_especifica(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro("notas.md", "apontamentos com acento: é".encode("latin-1"), "text/markdown"),
+    )
+    assert response.status_code == 415
+    assert response.json()["detail"] == "O ficheiro Markdown deve estar codificado em UTF-8."
     assert storage.uploads == {}
 
 

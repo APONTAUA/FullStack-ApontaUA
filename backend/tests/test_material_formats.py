@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import zipfile
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from backend.app.modules.materials.formats import (
     LimitesOOXML,
     validar_conteudo,
 )
-from backend.tests.apoio_formatos import _ooxml, formatos_validos
+from backend.tests.apoio_formatos import _ooxml, formatos_validos, pdf_com_prefixo
 
 FIXTURES = Path(__file__).parent / "fixtures" / "materials"
 MANIFEST = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
@@ -54,7 +55,98 @@ def test_rejeita_png_com_crc_invalido() -> None:
 
 
 def test_rejeita_markdown_binario() -> None:
-    assert validar_conteudo("notas.md", b"\xff\xfe\x00\x00", "text/markdown") is False
+    from backend.app.modules.materials.formats import MarkdownCodificacaoInvalida
+
+    with pytest.raises(MarkdownCodificacaoInvalida):
+        validar_conteudo("notas.md", b"\xff\xfe\x00\x00", "text/markdown")
+
+
+def test_aceita_markdown_utf8_com_acentos_e_bom() -> None:
+    assert validar_conteudo("notas.md", "Introdução à cadeira".encode()) is True
+    assert validar_conteudo("notas.md", b"\xef\xbb\xbf" + "Introdução".encode()) is True
+
+
+def test_mensagem_especifica_para_markdown_nao_utf8() -> None:
+    from backend.app.modules.materials.formats import MarkdownCodificacaoInvalida
+
+    with pytest.raises(MarkdownCodificacaoInvalida):
+        validar_conteudo("notas.md", "Introdução".encode("latin-1"))
+
+
+@pytest.mark.parametrize(
+    "sufixo",
+    [b" \n", b"\x00\x00\n", b" metadados anexados\n"],
+)
+def test_pdf_valido_tolera_padding_apos_eof(sufixo: bytes) -> None:
+    pdf = (FIXTURES / "sample.pdf").read_bytes()
+    assert validar_conteudo("ficheiro.pdf", pdf + sufixo) is True
+
+
+@pytest.mark.parametrize("prefixo", [b"\xef\xbb\xbf", b"comentario\n"])
+def test_pdf_valido_com_bom_ou_bytes_antes_do_cabecalho(prefixo: bytes) -> None:
+    pdf = (FIXTURES / "sample.pdf").read_bytes()
+    assert validar_conteudo("ficheiro.pdf", pdf_com_prefixo(pdf, prefixo)) is True
+
+
+def test_pdf_com_cabecalho_na_janela_inicial_e_aceite() -> None:
+    pdf = (FIXTURES / "sample.pdf").read_bytes()
+    assert validar_conteudo("ficheiro.pdf", pdf_com_prefixo(pdf, b" " * 1000)) is True
+
+
+def test_pdf_com_cabecalho_fora_da_janela_inicial_e_rejeitado() -> None:
+    pdf = (FIXTURES / "sample.pdf").read_bytes()
+    assert validar_conteudo("ficheiro.pdf", pdf_com_prefixo(pdf, b" " * 1024)) is False
+
+
+def test_pdf_com_eof_incremental_e_padding_e_aceite() -> None:
+    pdf = (FIXTURES / "sample.pdf").read_bytes()
+    xref = re.search(rb"startxref\s+(\d+)", pdf)
+    assert xref is not None
+    incremental = pdf + b"\nstartxref\n" + xref.group(1) + b"\n%%EOF\n\x00padding"
+    assert validar_conteudo("ficheiro.pdf", incremental) is True
+
+
+@pytest.mark.parametrize(
+    "conteudo",
+    [
+        (FIXTURES / "sample.pdf").read_bytes()[:-20],
+        re.sub(rb"%%EOF\s*$", b"", (FIXTURES / "sample.pdf").read_bytes()),
+        b"%PDF-1.7\n%%EOF",
+        b"texto %PDF-1.7 startxref 20 %%EOF",
+    ],
+)
+def test_rejeita_pdf_truncado_sem_eof_ou_apenas_com_assinaturas(conteudo: bytes) -> None:
+    assert validar_conteudo("ficheiro.pdf", conteudo) is False
+
+
+def test_jpeg_convencional_e_com_dados_posteriores_sao_aceites() -> None:
+    jpeg = formatos_validos()[8][1]
+    assert validar_conteudo("imagem.jpg", jpeg) is True
+    assert validar_conteudo("imagem.jpeg", jpeg + b"\x00padding motion photo") is True
+
+
+@pytest.mark.parametrize(
+    "conteudo",
+    [
+        formatos_validos()[8][1][:-2],
+        b"\xff\xd8" + b"dados\xff\xd9" + b"fim",
+        b"\xff\xd8\xff\xd9",
+    ],
+)
+def test_rejeita_jpeg_truncado_ou_com_eoi_nao_estrutural(conteudo: bytes) -> None:
+    assert validar_conteudo("imagem.jpg", conteudo) is False
+
+
+def test_rejeita_jpeg_com_extensao_de_outro_formato() -> None:
+    assert validar_conteudo("imagem.png", formatos_validos()[8][1]) is False
+
+
+def test_png_tolera_bytes_apos_iend_sem_alterar_validacao_dos_chunks() -> None:
+    png = formatos_validos()[-1][1]
+    assert validar_conteudo("imagem.png", png) is True
+    assert validar_conteudo("imagem.png", png + b"\x00dados anexados") is True
+    assert validar_conteudo("imagem.png", png[:-12]) is False
+    assert validar_conteudo("imagem.png", png[:-12] + b"IEND" + b"\x00" * 4) is False
 
 
 @pytest.mark.parametrize("extensao", sorted(MANIFEST))

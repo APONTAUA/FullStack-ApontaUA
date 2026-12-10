@@ -112,6 +112,10 @@ class LimitesOOXML:
 LIMITES_OOXML = LimitesOOXML()
 
 
+class MarkdownCodificacaoInvalida(ValueError):
+    """O ficheiro Markdown não contém texto UTF-8 válido."""
+
+
 def nome_seguro(nome_original: str | None) -> str:
     """Só o nome do ficheiro, sem pastas, e com o tamanho que cabe na base de dados."""
     nome = PurePath((nome_original or "").replace("\\", "/")).name.strip()
@@ -164,6 +168,8 @@ def validar_conteudo(
         if extensao in _OOXML:
             return _ooxml_valido(conteudo, extensao, limites_ooxml)
         return validadores[extensao](conteudo, extensao)
+    except MarkdownCodificacaoInvalida:
+        raise
     except (
         OSError,
         ValueError,
@@ -178,34 +184,49 @@ def validar_conteudo(
 
 
 def _pdf_valido(conteudo: bytes, _extensao: str) -> bool:
-    """Comprovação estrutural básica de xref/EOF; não valida toda a especificação PDF."""
-    cabecalho = re.match(rb"%PDF-(?:1\.[0-7]|2\.0)(?:\r?\n|\s)", conteudo[:32])
-    if not cabecalho or not conteudo.rstrip().endswith(b"%%EOF"):
+    """Validação estrutural básica, tolerante a preâmbulo e bytes posteriores ao EOF.
+
+    A posição do cabeçalho é limitada aos primeiros 1024 bytes e só é aceite um EOF
+    acompanhado por startxref que aponte para uma tabela ou stream xref estruturalmente
+    plausível. Os bytes originais nunca são normalizados.
+    """
+    janela_inicio = conteudo[:1024]
+    cabecalho = re.search(rb"%PDF-(?:1\.[0-7]|2\.0)(?:\r?\n|\s)", janela_inicio)
+    if cabecalho is None:
         return False
-    final = conteudo.rfind(b"%%EOF")
-    correspondencia = re.search(rb"startxref\s+(\d+)\s*$", conteudo[:final].rstrip())
-    if correspondencia is None:
+    inicio_janela_final = max(0, len(conteudo) - 1024)
+    eof_candidates = list(re.finditer(rb"%%EOF", conteudo[inicio_janela_final:]))
+    if not eof_candidates:
         return False
-    offset = int(correspondencia.group(1))
-    if offset >= final:
-        return False
-    marcador = conteudo[offset : offset + 64].lstrip()
-    if marcador.startswith(b"xref"):
-        return (
-            b"trailer" in conteudo[offset : correspondencia.start()]
-            and b"/Root" in conteudo[offset : correspondencia.start()]
-        )
-    objeto_xref = re.match(rb"\d+\s+\d+\s+obj\b", marcador)
-    return bool(
-        objeto_xref and re.search(rb"/Type\s*/XRef", conteudo[offset : min(final, offset + 8192)])
-    )
+    for candidato in reversed(eof_candidates):
+        final = inicio_janela_final + candidato.start()
+        correspondencia = re.search(rb"startxref\s+(\d+)\s*$", conteudo[:final].rstrip())
+        if correspondencia is None:
+            continue
+        offset = int(correspondencia.group(1))
+        if offset < cabecalho.start() or offset >= final:
+            continue
+        marcador = conteudo[offset : offset + 64].lstrip()
+        if marcador.startswith(b"xref"):
+            if (
+                b"trailer" in conteudo[offset : correspondencia.start()]
+                and b"/Root" in conteudo[offset : correspondencia.start()]
+            ):
+                return True
+            continue
+        objeto_xref = re.match(rb"\d+\s+\d+\s+obj\b", marcador)
+        if objeto_xref and re.search(
+            rb"/Type\s*/XRef", conteudo[offset : min(final, offset + 8192)]
+        ):
+            return True
+    return False
 
 
 def _markdown_valido(conteudo: bytes, _extensao: str) -> bool:
     try:
         texto = conteudo.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return False
+        raise MarkdownCodificacaoInvalida from None
     return "\x00" not in texto and all(ord(char) >= 32 or char in "\t\r\n" for char in texto)
 
 
@@ -569,16 +590,31 @@ def _validar_membro_zip(
 
 
 def _jpeg_valido(conteudo: bytes, _extensao: str) -> bool:
-    if (
-        len(conteudo) < 16
-        or not conteudo.startswith(b"\xff\xd8")
-        or not conteudo.endswith(b"\xff\xd9")
-    ):
+    if len(conteudo) < 16 or not conteudo.startswith(b"\xff\xd8"):
         return False
 
     cursor = 2
     encontrou_frame = False
-    while cursor < len(conteudo) - 2:
+    em_scan = False
+    while cursor < len(conteudo):
+        if em_scan:
+            inicio_marcador = conteudo.find(b"\xff", cursor)
+            if inicio_marcador < 0:
+                return False
+            cursor = inicio_marcador + 1
+            while cursor < len(conteudo) and conteudo[cursor] == 0xFF:
+                cursor += 1
+            if cursor >= len(conteudo):
+                return False
+            marker = conteudo[cursor]
+            cursor += 1
+            if marker == 0x00 or 0xD0 <= marker <= 0xD7:
+                continue
+            if marker == 0xD9:
+                return encontrou_frame
+            cursor = inicio_marcador
+            em_scan = False
+            continue
         if conteudo[cursor] != 0xFF:
             return False
         while cursor < len(conteudo) and conteudo[cursor] == 0xFF:
@@ -607,8 +643,7 @@ def _jpeg_valido(conteudo: bytes, _extensao: str) -> bool:
             encontrou_frame = True
         cursor += tamanho
         if marker == 0xDA:
-            # A estrutura do scan é delimitada pelo segmento SOS e pelo marcador EOI final.
-            return encontrou_frame and cursor < len(conteudo) - 2
+            em_scan = True
     return False
 
 
@@ -647,6 +682,7 @@ def _png_valido(conteudo: bytes, _extensao: str) -> bool:
         if tipo == b"IDAT":
             encontrou_idat = encontrou_idat or tamanho > 0
         if tipo == b"IEND":
-            return tamanho == 0 and encontrou_ihdr and encontrou_idat and fim == len(conteudo)
+            # Bytes posteriores são preservados por compatibilidade; não são inspecionados.
+            return tamanho == 0 and encontrou_ihdr and encontrou_idat
         cursor = fim
     return False

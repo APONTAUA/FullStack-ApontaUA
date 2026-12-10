@@ -13,6 +13,8 @@ const CATEGORIAS: { value: CategoriaMaterial; label: string }[] = [
 ]
 
 const FORMATOS = '.pdf,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png'
+const TAMANHO_MAXIMO_BYTES = 25 * 1024 * 1024
+const TAMANHO_MAXIMO_TEXTO = '25 MiB (26 214 400 bytes)'
 
 function isFile(value: FormDataEntryValue | null): value is File {
   return (
@@ -50,11 +52,13 @@ export function PublicarMaterialForm({
   const formRef = useRef<HTMLFormElement>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
+    setFileError(null)
     setSuccess(null)
     setSubmitting(true)
 
@@ -63,6 +67,11 @@ export function PublicarMaterialForm({
     const ficheiro = inputFicheiro?.files?.[0] ?? null
     if (!isFile(ficheiro) || ficheiro.size === 0) {
       setError('Seleciona um ficheiro não vazio para publicar.')
+      setSubmitting(false)
+      return
+    }
+    if (ficheiro.size > TAMANHO_MAXIMO_BYTES) {
+      setFileError(`O ficheiro excede o limite máximo de ${TAMANHO_MAXIMO_TEXTO}.`)
       setSubmitting(false)
       return
     }
@@ -82,6 +91,9 @@ export function PublicarMaterialForm({
       onPublished()
     } catch (requestError) {
       setError(mensagemErro(requestError))
+      if (requestError instanceof ApiError && requestError.status === 413) {
+        setFileError(mensagemErro(requestError))
+      }
     } finally {
       setSubmitting(false)
     }
@@ -139,10 +151,24 @@ export function PublicarMaterialForm({
             type="file"
             accept={FORMATOS}
             required
+            aria-describedby={`${prefix}-ficheiro-ajuda ${prefix}-ficheiro-erro`}
+            aria-invalid={fileError ? true : undefined}
+            onChange={(event) => {
+              const selected = event.currentTarget.files?.[0]
+              setFileError(
+                selected && selected.size > TAMANHO_MAXIMO_BYTES
+                  ? `O ficheiro excede o limite máximo de ${TAMANHO_MAXIMO_TEXTO}.`
+                  : null,
+              )
+              setError(null)
+            }}
           />
-          <p className="field-help">
+          <p id={`${prefix}-ficheiro-ajuda`} className="field-help">
             Formatos aceites: PDF, Markdown, Word, Excel, PowerPoint, JPEG e PNG. O conteúdo é
-            validado pelo servidor.
+            validado pelo servidor. Tamanho máximo: {TAMANHO_MAXIMO_TEXTO}.
+          </p>
+          <p id={`${prefix}-ficheiro-erro`} className="field-error" aria-live="polite">
+            {fileError}
           </p>
         </div>
         <div className="form-actions">

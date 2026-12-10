@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import struct
 import zipfile
 import zlib
@@ -189,6 +190,26 @@ def pdf_valido() -> bytes:
         f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
     )
     return bytes(resultado)
+
+
+def pdf_com_prefixo(conteudo: bytes, prefixo: bytes) -> bytes:
+    """Adiciona bytes antes do cabeçalho e ajusta os offsets absolutos do xref clássico."""
+    deslocamento = len(prefixo)
+    ajustado = re.sub(
+        rb"(?m)^(\d{10})(\s+\d{5}\s+n\s*)$",
+        lambda match: f"{int(match.group(1)) + deslocamento:010d}".encode()
+        + match.group(2),
+        conteudo,
+    )
+    marcador = re.search(rb"startxref\s+(\d+)", ajustado)
+    if marcador is None:
+        raise ValueError("PDF de teste sem startxref")
+    ajustado = (
+        ajustado[: marcador.start(1)]
+        + str(int(marcador.group(1)) + deslocamento).encode()
+        + ajustado[marcador.end(1) :]
+    )
+    return prefixo + ajustado
 
 
 def formatos_validos() -> list[tuple[str, bytes, str]]:
