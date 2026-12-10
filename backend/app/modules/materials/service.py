@@ -260,6 +260,7 @@ async def pesquisar_materiais(
     pesquisa: str,
     *,
     uc_id: uuid.UUID | None = None,
+    ano_letivo: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> list[tuple[Material, uuid.UUID]]:
@@ -280,6 +281,13 @@ async def pesquisar_materiais(
 
     if uc_id is not None:
         condicoes.append(Topico.uc_id == uc_id)
+
+    if ano_letivo is not None:
+        try:
+            ano_letivo_id = await _obter_ano_letivo_id(session, ano_letivo)
+        except AnoLetivoNaoEncontrado:
+            return []
+        condicoes.append(Material.ano_letivo_id == ano_letivo_id)
 
     consulta = (
         select(Material, Topico.uc_id)
