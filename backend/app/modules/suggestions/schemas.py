@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from backend.app.modules.materials.schemas import FicheiroRead
 from backend.app.modules.suggestions.models import (
@@ -34,4 +34,19 @@ class SugestaoRead(BaseModel):
     descricao: str
     estado: EstadoSugestao
     submetida_em: datetime
+    decidida_em: datetime | None = None
     anexo: FicheiroRead | None
+
+
+class SugestaoRecebidaRead(SugestaoRead):
+    """Uma sugestão vista pelo autor do material (US-046)."""
+
+    material_titulo: str
+
+
+class DecisaoSugestao(BaseModel):
+    """A decisão do autor sobre uma sugestão (US-046, RN-083)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decisao: Literal["aceite", "rejeitada"]

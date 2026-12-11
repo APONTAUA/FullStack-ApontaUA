@@ -212,3 +212,159 @@ async def test_lista_sem_autor_nao_permite_sugerir(
     )
     assert resposta.status_code == 200
     assert resposta.json()[0]["pode_editar_metadados"] is False
+
+
+RECEBIDAS = "/api/v1/sugestoes/recebidas"
+
+
+# US-046, critério 1: o autor vê as sugestões feitas aos seus materiais.
+async def test_autor_ve_as_sugestoes_recebidas(client: AsyncClient, material) -> None:
+    for _ in range(2):
+        resposta = await client.post(url(material), data=DADOS, headers=headers())
+        assert resposta.status_code == 201, resposta.text
+
+    response = await client.get(RECEBIDAS, headers=headers(AUTOR))
+
+    assert response.status_code == 200, response.text
+    recebidas = response.json()
+    assert len(recebidas) == 2
+    for item in recebidas:
+        assert item["material_titulo"] == "Resumo de requisitos"
+        assert item["estado"] == "pendente"
+        assert item["decidida_em"] is None
+
+
+async def test_nao_ve_sugestoes_de_materiais_de_outros(client: AsyncClient, material) -> None:
+    resposta = await client.post(url(material), data=DADOS, headers=headers())
+    assert resposta.status_code == 201, resposta.text
+
+    response = await client.get(RECEBIDAS, headers=headers(OUTRO))
+
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+
+
+async def test_filtra_as_recebidas_pelo_estado(client: AsyncClient, material) -> None:
+    resposta = await client.post(url(material), data=DADOS, headers=headers())
+    assert resposta.status_code == 201, resposta.text
+
+    pendentes = await client.get(RECEBIDAS, params={"estado": "pendente"}, headers=headers(AUTOR))
+    aceites = await client.get(RECEBIDAS, params={"estado": "aceite"}, headers=headers(AUTOR))
+
+    assert len(pendentes.json()) == 1
+    assert aceites.json() == []
+
+
+async def test_recebidas_sem_autenticacao_devolve_401(client: AsyncClient) -> None:
+    response = await client.get(RECEBIDAS)
+
+    assert response.status_code == 401
+
+
+async def criar_sugestao(client: AsyncClient, material) -> str:
+    resposta = await client.post(url(material), data=DADOS, headers=headers())
+    assert resposta.status_code == 201, resposta.text
+    return resposta.json()["id"]
+
+
+def decisao_url(sugestao_id: str) -> str:
+    return f"/api/v1/sugestoes/{sugestao_id}/decisao"
+
+
+async def material_inalterado(session_factory, material) -> None:
+    async with session_factory() as session:
+        guardado = await session.get(Material, material)
+        versoes = await session.scalar(
+            select(func.count()).where(VersaoMaterial.material_id == material)
+        )
+    assert guardado.titulo == "Resumo de requisitos"
+    assert versoes == 1
+
+
+# US-046 (RN-083, RN-082, RN-085): o autor aceita e o material fica como estava.
+async def test_autor_aceita_a_sugestao(client: AsyncClient, material, session_factory) -> None:
+    sugestao_id = await criar_sugestao(client, material)
+
+    response = await client.patch(
+        decisao_url(sugestao_id), json={"decisao": "aceite"}, headers=headers(AUTOR)
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["estado"] == "aceite"
+    assert response.json()["decidida_em"] is not None
+    await material_inalterado(session_factory, material)
+
+
+async def test_autor_rejeita_a_sugestao(client: AsyncClient, material, session_factory) -> None:
+    sugestao_id = await criar_sugestao(client, material)
+
+    response = await client.patch(
+        decisao_url(sugestao_id), json={"decisao": "rejeitada"}, headers=headers(AUTOR)
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["estado"] == "rejeitada"
+    assert response.json()["decidida_em"] is not None
+    await material_inalterado(session_factory, material)
+
+
+async def test_so_o_autor_decide(client: AsyncClient, material) -> None:
+    sugestao_id = await criar_sugestao(client, material)
+
+    response = await client.patch(
+        decisao_url(sugestao_id), json={"decisao": "aceite"}, headers=headers(OUTRO)
+    )
+
+    assert response.status_code == 403
+
+
+# RN-086: uma sugestão já decidida não volta a ser decidida.
+async def test_sugestao_ja_decidida_devolve_409(client: AsyncClient, material) -> None:
+    sugestao_id = await criar_sugestao(client, material)
+    primeira = await client.patch(
+        decisao_url(sugestao_id), json={"decisao": "aceite"}, headers=headers(AUTOR)
+    )
+    assert primeira.status_code == 200, primeira.text
+
+    response = await client.patch(
+        decisao_url(sugestao_id), json={"decisao": "rejeitada"}, headers=headers(AUTOR)
+    )
+
+    assert response.status_code == 409
+
+
+async def test_sugestao_inexistente_devolve_404(client: AsyncClient) -> None:
+    response = await client.patch(
+        decisao_url(str(uuid.uuid4())), json={"decisao": "aceite"}, headers=headers(AUTOR)
+    )
+
+    assert response.status_code == 404
+
+
+async def test_decisao_invalida_devolve_422(client: AsyncClient, material) -> None:
+    sugestao_id = await criar_sugestao(client, material)
+
+    response = await client.patch(
+        decisao_url(sugestao_id), json={"decisao": "pendente"}, headers=headers(AUTOR)
+    )
+
+    assert response.status_code == 422
+
+
+async def test_decidida_continua_nas_recebidas(client: AsyncClient, material) -> None:
+    sugestao_id = await criar_sugestao(client, material)
+    decisao = await client.patch(
+        decisao_url(sugestao_id), json={"decisao": "aceite"}, headers=headers(AUTOR)
+    )
+    assert decisao.status_code == 200, decisao.text
+
+    response = await client.get(RECEBIDAS, headers=headers(AUTOR))
+
+    assert response.status_code == 200, response.text
+    assert [(item["id"], item["estado"]) for item in response.json()] == [(sugestao_id, "aceite")]
+
+
+async def test_decidir_sem_autenticacao_devolve_401(client: AsyncClient) -> None:
+    response = await client.patch(decisao_url(str(uuid.uuid4())), json={"decisao": "aceite"})
+
+    assert response.status_code == 401

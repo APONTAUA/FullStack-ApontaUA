@@ -12,10 +12,18 @@ from backend.app.core.permissions import CurrentUserId
 from backend.app.modules.materials import service as materials_service
 from backend.app.modules.materials.router import ERROS, ERROS_ASSOCIACAO, Armazenamento
 from backend.app.modules.materials.schemas import FicheiroRead
+from backend.app.modules.storage.models import StoredFile
 from backend.app.modules.suggestions import service
-from backend.app.modules.suggestions.schemas import SugestaoCreate, SugestaoRead
+from backend.app.modules.suggestions.models import EstadoSugestao, Sugestao
+from backend.app.modules.suggestions.schemas import (
+    DecisaoSugestao,
+    SugestaoCreate,
+    SugestaoRead,
+    SugestaoRecebidaRead,
+)
 
 router = APIRouter(prefix="/materiais")
+recebidas_router = APIRouter(prefix="/sugestoes")
 
 Session = Annotated[AsyncSession, Depends(get_db_session)]
 
@@ -43,6 +51,39 @@ ERROS_SUGESTAO = {
     materials_service.FicheiroVazio: ERROS[materials_service.FicheiroVazio],
     materials_service.FicheiroDemasiadoGrande: ERROS[materials_service.FicheiroDemasiadoGrande],
 }
+
+ERROS_DECISAO = {
+    service.SugestaoNaoEncontrada: (status.HTTP_404_NOT_FOUND, "Suggestion not found."),
+    service.NaoEAutorDoMaterial: (
+        status.HTTP_403_FORBIDDEN,
+        "Only the author of the material can decide on its suggestions.",
+    ),
+    service.SugestaoJaDecidida: (
+        status.HTTP_409_CONFLICT,
+        "This suggestion has already been decided.",
+    ),
+}
+
+
+def _para_leitura(sugestao: Sugestao, anexo: StoredFile | None) -> SugestaoRead:
+    return SugestaoRead(
+        id=sugestao.id,
+        material_id=sugestao.material_id,
+        autor_id=sugestao.autor_id,
+        titulo=sugestao.titulo,
+        descricao=sugestao.descricao,
+        estado=sugestao.estado,
+        submetida_em=sugestao.submetida_em,
+        decidida_em=sugestao.decidida_em,
+        anexo=FicheiroRead(
+            nome_original=anexo.original_name,
+            tipo=anexo.mime_type,
+            tamanho_bytes=anexo.size_bytes,
+            sha256=anexo.checksum_sha256,
+        )
+        if anexo
+        else None,
+    )
 
 
 @router.post(
@@ -72,21 +113,49 @@ async def sugerir(
         codigo, mensagem = ERROS_SUGESTAO[type(erro)]
         raise HTTPException(status_code=codigo, detail=mensagem) from None
 
-    sugestao, anexo = submissao.sugestao, submissao.anexo
-    return SugestaoRead(
-        id=sugestao.id,
-        material_id=sugestao.material_id,
-        autor_id=sugestao.autor_id,
-        titulo=sugestao.titulo,
-        descricao=sugestao.descricao,
-        estado=sugestao.estado,
-        submetida_em=sugestao.submetida_em,
-        anexo=FicheiroRead(
-            nome_original=anexo.original_name,
-            tipo=anexo.mime_type,
-            tamanho_bytes=anexo.size_bytes,
-            sha256=anexo.checksum_sha256,
+    return _para_leitura(submissao.sugestao, submissao.anexo)
+
+
+@recebidas_router.get(
+    "/recebidas",
+    response_model=list[SugestaoRecebidaRead],
+    summary="Lista as sugestões feitas aos materiais do utilizador autenticado",
+)
+async def listar_recebidas(
+    autor_id: CurrentUserId,
+    session: Session,
+    estado: EstadoSugestao | None = None,
+) -> list[SugestaoRecebidaRead]:
+    recebidas = await service.listar_recebidas(session, autor_id, estado)
+    return [
+        SugestaoRecebidaRead(
+            **_para_leitura(item.sugestao, item.anexo).model_dump(),
+            material_titulo=item.material.titulo,
         )
-        if anexo
-        else None,
+        for item in recebidas
+    ]
+
+
+@recebidas_router.patch(
+    "/{sugestao_id}/decisao",
+    response_model=SugestaoRecebidaRead,
+    summary="Aceita ou rejeita uma sugestão feita a um material do utilizador",
+)
+async def decidir(
+    sugestao_id: uuid.UUID,
+    dados: DecisaoSugestao,
+    autor_id: CurrentUserId,
+    session: Session,
+) -> SugestaoRecebidaRead:
+    try:
+        decidida = await service.decidir_sugestao(
+            session, sugestao_id, EstadoSugestao(dados.decisao), autor_id
+        )
+    except tuple(ERROS_DECISAO) as erro:
+        codigo, mensagem = ERROS_DECISAO[type(erro)]
+        raise HTTPException(status_code=codigo, detail=mensagem) from None
+
+    return SugestaoRecebidaRead(
+        **_para_leitura(decidida.sugestao, decidida.anexo).model_dump(),
+        material_titulo=decidida.material.titulo,
     )
