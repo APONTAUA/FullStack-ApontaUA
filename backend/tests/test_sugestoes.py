@@ -15,10 +15,11 @@ from backend.app.modules.academic.topicos.models import Topico
 from backend.app.modules.materials.models import EstadoMaterial, Material, VersaoMaterial
 from backend.app.modules.materials.router import get_armazenamento
 from backend.tests.apoio import AUTOR, UTILIZADOR_POR_PAPEL
+from backend.tests.apoio_formatos import pdf_valido
 
 # Quem sugere: outra pessoa que não o autor do material.
 OUTRO = UTILIZADOR_POR_PAPEL[Papel.DOCENTE]
-PDF = b"%PDF-1.7\nteste\n"
+PDF = pdf_valido()
 
 
 def headers(utilizador: uuid.UUID = OUTRO) -> dict[str, str]:

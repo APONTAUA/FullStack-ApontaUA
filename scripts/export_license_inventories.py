@@ -15,6 +15,7 @@ FIELDS = ["Nome", "Versão resolvida", "Tipo", "Utilização", "Licença", "Font
 FRONTEND_USAGE = {
     "react": "Biblioteca de interface React",
     "react-dom": "Renderização React no browser",
+    "@testing-library/user-event": "Simulação de interações de utilizador nos testes React",
     "@types/node": "Tipos Node.js para a configuração Vite",
     "@types/react": "Tipos TypeScript para React",
     "@types/react-dom": "Tipos TypeScript para React DOM",
@@ -27,7 +28,9 @@ BACKEND_RUNTIME = {
     "alembic",
     "asyncpg",
     "fastapi",
+    "defusedxml",
     "minio",
+    "olefile",
     "pydantic-settings",
     "python-multipart",
     "sqlalchemy",

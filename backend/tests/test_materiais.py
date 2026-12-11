@@ -2,8 +2,11 @@
 
 import hashlib
 import io
+import json
+import threading
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
@@ -15,6 +18,7 @@ from backend.app.core.database import get_db_session
 from backend.app.main import app
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
+from backend.app.modules.materials import service
 from backend.app.modules.materials.models import (
     EstadoMaterial,
     Material,
@@ -24,9 +28,12 @@ from backend.app.modules.materials.models import (
 from backend.app.modules.materials.router import get_armazenamento
 from backend.app.modules.storage.models import StoredFile
 from backend.tests.apoio import AUTOR, como
+from backend.tests.apoio_formatos import formatos_validos, pdf_com_prefixo, pdf_valido
 
 URL = "/api/v1/materiais"
-PDF = b"%PDF-1.7\nconteudo de teste\n"
+PDF = pdf_valido()
+FIXTURES = Path(__file__).parent / "fixtures" / "materials"
+MANIFEST = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
 
 
 def headers(papel: str = "estudante", autor: uuid.UUID | str | None = AUTOR) -> dict[str, str]:
@@ -248,33 +255,161 @@ async def test_rejeita_formato_nao_suportado(
     assert storage.uploads == {}
 
 
-@pytest.mark.parametrize(
-    ("nome", "tipo"),
-    [
-        ("NOTAS.PDF", "application/pdf"),
-        ("apontamentos.md", "text/markdown"),
-        (
-            "slides.pptx",
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        ),
-        ("folha.xls", "application/vnd.ms-excel"),
-        ("quadro.jpeg", "image/jpeg"),
-        ("esquema.png", "image/png"),
-    ],
-)
-async def test_tipo_vem_da_extensao(
-    client: AsyncClient, storage: FakeStorage, estrutura, nome: str, tipo: str
+@pytest.mark.parametrize(("nome", "conteudo", "tipo"), formatos_validos())
+async def test_publica_todos_os_formatos_e_preserva_os_bytes(
+    client: AsyncClient, storage: FakeStorage, estrutura, nome: str, conteudo: bytes, tipo: str
 ) -> None:
     response = await publicar(
-        client, estrutura, files=ficheiro(nome, b"conteudo", "application/octet-stream")
+        client,
+        estrutura,
+        files=ficheiro(
+            nome.upper() if nome == "exemplo.pdf" else nome,
+            conteudo,
+            "application/octet-stream",
+        ),
     )
-    assert response.status_code == 201
-    assert response.json()["versao_atual"]["ficheiro"]["tipo"] == tipo
+
+    assert response.status_code == 201, response.text
+    ficheiro_resposta = response.json()["versao_atual"]["ficheiro"]
+    assert ficheiro_resposta["tipo"] == tipo
+    assert ficheiro_resposta["tamanho_bytes"] == len(conteudo)
+    assert ficheiro_resposta["sha256"] == hashlib.sha256(conteudo).hexdigest()
+    [guardado] = storage.uploads.values()
+    assert guardado["data"] == conteudo
+    assert guardado["length"] == len(conteudo)
+    assert guardado["sha256"] == hashlib.sha256(conteudo).hexdigest()
+
+
+@pytest.mark.parametrize("extensao", sorted(MANIFEST))
+async def test_publica_ficheiros_representativos_com_metadata_e_bytes_originais(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    extensao: str,
+) -> None:
+    registo = MANIFEST[extensao]
+    conteudo = (FIXTURES / registo["file"]).read_bytes()
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro(registo["file"], conteudo, "application/octet-stream"),
+    )
+
+    assert response.status_code == 201, response.text
+    ficheiro_resposta = response.json()["versao_atual"]["ficheiro"]
+    assert ficheiro_resposta["tamanho_bytes"] == registo["size_bytes"]
+    assert ficheiro_resposta["sha256"] == registo["sha256"]
+    [guardado] = storage.uploads.values()
+    assert guardado["data"] == conteudo
+    assert hashlib.sha256(guardado["data"]).hexdigest() == registo["sha256"]
+
+
+async def test_publica_e_preserva_pdf_jpeg_e_png_com_bytes_adicionais(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    pdf = (FIXTURES / "sample.pdf").read_bytes()
+    jpeg = (FIXTURES / "sample.jpg").read_bytes()
+    png = (FIXTURES / "sample.png").read_bytes()
+    casos = [
+        ("capa.pdf", pdf_com_prefixo(pdf, b"\xef\xbb\xbf"), "application/pdf"),
+        ("anotacoes.pdf", pdf + b"\x00padding e texto apos EOF", "application/pdf"),
+        ("motion.jpeg", jpeg + b"\x00dados anexados de Motion Photo", "image/jpeg"),
+        ("figura.png", png + b"\x00dados posteriores ao IEND", "image/png"),
+    ]
+    for nome, original, mime in casos:
+        response = await publicar(client, estrutura, files=ficheiro(nome, original, mime))
+        assert response.status_code == 201, response.text
+        guardado = next(iter(storage.uploads.values()))
+        assert guardado["data"] == original
+        assert guardado["length"] == len(original)
+        assert guardado["sha256"] == hashlib.sha256(original).hexdigest()
+        dados = response.json()["versao_atual"]["ficheiro"]
+        assert dados["tamanho_bytes"] == len(original)
+        assert dados["sha256"] == hashlib.sha256(original).hexdigest()
+        storage.uploads.clear()
+
+
+async def test_rejeita_extensao_e_mime_incompativeis(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    _nome, jpeg, _mime = formatos_validos()[8]
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro("imagem.pdf", jpeg, "application/pdf"),
+    )
+
+    assert response.status_code == 415
+
+
+async def test_validacao_de_conteudo_corre_fora_do_event_loop(
+    client: AsyncClient, storage: FakeStorage, estrutura, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread_ids: list[int] = []
+    thread_do_teste = threading.get_ident()
+
+    def validar(*_args) -> bool:
+        thread_ids.append(threading.get_ident())
+        return False
+
+    monkeypatch.setattr(service, "validar_conteudo", validar)
+    response = await publicar(client, estrutura)
+
+    assert response.status_code == 415
+    assert len(thread_ids) == 1
+    assert thread_ids[0] != thread_do_teste
+
+
+async def test_markdown_nao_utf8_tem_mensagem_especifica(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro("notas.md", "apontamentos com acento: é".encode("latin-1"), "text/markdown"),
+    )
+    assert response.status_code == 415
+    assert response.json()["detail"] == "The Markdown file must use UTF-8 encoding."
+    assert storage.uploads == {}
+
+
+async def test_rejeita_mime_cliente_incompativel_com_conteudo(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro("resumo.pdf", PDF, "image/png"),
+    )
+
+    assert response.status_code == 415
+    assert storage.uploads == {}
 
 
 async def test_rejeita_ficheiro_vazio(client: AsyncClient, storage: FakeStorage, estrutura) -> None:
     response = await publicar(client, estrutura, files=ficheiro(conteudo=b""))
     assert response.status_code == 422
+
+
+async def test_ficheiro_ooxml_corrompido_nao_cria_registos_ou_objetos(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    conteudo = (FIXTURES / "sample.docx").read_bytes()[:-24]
+    response = await publicar(
+        client,
+        estrutura,
+        files=ficheiro("malformado.docx", conteudo, "application/octet-stream"),
+    )
+
+    assert response.status_code == 415
+    assert storage.uploads == {}
+    async with session_factory() as session:
+        assert await session.scalar(select(func.count()).select_from(Material)) == 0
+        assert await session.scalar(select(func.count()).select_from(VersaoMaterial)) == 0
+        assert await session.scalar(select(func.count()).select_from(StoredFile)) == 0
 
 
 async def test_rejeita_ficheiro_grande(
@@ -1043,7 +1178,14 @@ async def test_atualiza_metadados_sem_alterar_ficheiro_versao_ou_associacoes(
         "exercicios",
     )
     campos_protegidos = (
-        "id", "origem", "estado", "uc_id", "topico_id", "autor_id", "publicado_em", "versao_atual"
+        "id",
+        "origem",
+        "estado",
+        "uc_id",
+        "topico_id",
+        "autor_id",
+        "publicado_em",
+        "versao_atual",
     )
     for campo in campos_protegidos:
         assert atual[campo] == antes[campo]
@@ -1056,9 +1198,7 @@ async def test_atualiza_metadados_sem_alterar_ficheiro_versao_ou_associacoes(
         assert len(versoes) == 1
 
 
-async def test_patch_parcial_preserva_campos_omitidos(
-    client: AsyncClient, material: dict
-) -> None:
+async def test_patch_parcial_preserva_campos_omitidos(client: AsyncClient, material: dict) -> None:
     response = await atualizar(client, material["id"], {"titulo": "Só título novo"})
     assert response.status_code == 200
     assert response.json()["titulo"] == "Só título novo"
@@ -1070,9 +1210,7 @@ async def test_patch_parcial_preserva_campos_omitidos(
 async def test_patch_limpa_descricao_e_ano_letivo_com_null(
     client: AsyncClient, material: dict, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    response = await atualizar(
-        client, material["id"], {"descricao": None, "ano_letivo": None}
-    )
+    response = await atualizar(client, material["id"], {"descricao": None, "ano_letivo": None})
     assert response.status_code == 200
     assert response.json()["descricao"] is None
     assert response.json()["ano_letivo"] is None
@@ -1105,9 +1243,7 @@ async def test_rejeita_patch_vazio_invalido_ou_de_campos_protegidos(
     assert response.status_code == 422
 
 
-async def test_nao_autor_nao_pode_editar_metadados(
-    client: AsyncClient, material: dict
-) -> None:
+async def test_nao_autor_nao_pode_editar_metadados(client: AsyncClient, material: dict) -> None:
     response = await atualizar(client, material["id"], {"titulo": "Alterado"}, h=headers("docente"))
     assert response.status_code == 403
     assert response.json()["detail"] == "Only the author can edit metadata."
@@ -1145,9 +1281,7 @@ async def test_resumo_indica_edicao_sem_expor_autor_id(
     assert body["pode_editar_metadados"] is True
     assert body["pode_sugerir"] is False
     assert "autor_id" not in body
-    outro = await client.get(
-        f"{URL}?topico_id={estrutura['topico']}", headers=headers("docente")
-    )
+    outro = await client.get(f"{URL}?topico_id={estrutura['topico']}", headers=headers("docente"))
     assert outro.json()[0]["pode_editar_metadados"] is False
     assert outro.json()[0]["pode_sugerir"] is True
 
@@ -1165,9 +1299,7 @@ async def test_material_elearning_nao_pode_ser_editado_por_metadados(
     update = await atualizar(client, material["id"], {"titulo": "Alterado"})
     assert update.status_code == 403
 
-    outro = await client.get(
-        f"{URL}?topico_id={material['topico_id']}", headers=headers("docente")
-    )
+    outro = await client.get(f"{URL}?topico_id={material['topico_id']}", headers=headers("docente"))
     assert outro.status_code == 200
     resumo = outro.json()[0]
     assert resumo["pode_editar_metadados"] is False

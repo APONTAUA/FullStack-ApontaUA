@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import io
 import logging
@@ -12,7 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
-from backend.app.modules.materials.formats import nome_seguro, tipo_do_ficheiro
+from backend.app.modules.materials.formats import (
+    MarkdownCodificacaoInvalida as MarkdownCodificacaoInvalida,
+)
+from backend.app.modules.materials.formats import nome_seguro, tipo_do_ficheiro, validar_conteudo
 from backend.app.modules.materials.models import (
     CategoriaMaterial,
     EstadoMaterial,
@@ -166,6 +170,11 @@ async def publicar_material(
     if tipo is None:
         raise FormatoNaoSuportado
     conteudo, tamanho, sha256 = await _ler_ficheiro(ficheiro, max_bytes)
+    conteudo_valido = await asyncio.to_thread(
+        validar_conteudo, nome, conteudo.getvalue(), ficheiro.content_type
+    )
+    if not conteudo_valido:
+        raise FormatoNaoSuportado
 
     material_id = uuid.uuid4()
     # A chave não usa o nome original, para não depender de caracteres escolhidos pelo utilizador.
