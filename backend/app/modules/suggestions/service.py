@@ -3,6 +3,7 @@
 import logging
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from fastapi import UploadFile
 from sqlalchemy import select
@@ -29,6 +30,18 @@ class SugestaoAoProprioMaterial(Exception):
 
 
 class MaterialSemAutor(Exception):
+    pass
+
+
+class SugestaoNaoEncontrada(Exception):
+    pass
+
+
+class NaoEAutorDoMaterial(Exception):
+    pass
+
+
+class SugestaoJaDecidida(Exception):
     pass
 
 
@@ -136,3 +149,32 @@ async def listar_recebidas(
         consulta = consulta.where(Sugestao.estado == estado)
     linhas = await session.execute(consulta)
     return [SugestaoRecebida(*linha) for linha in linhas.all()]
+
+
+async def decidir_sugestao(
+    session: AsyncSession,
+    sugestao_id: uuid.UUID,
+    decisao: EstadoSugestao,
+    autor_id: uuid.UUID,
+) -> SugestaoRecebida:
+    """US-046: aceitar ou rejeitar uma sugestão pendente.
+
+    Só o autor do material decide (RN-083) e a decisão não altera o material (RN-082, RN-085).
+    """
+    sugestao = await session.get(Sugestao, sugestao_id)
+    if sugestao is None:
+        raise SugestaoNaoEncontrada
+    material = await session.get(Material, sugestao.material_id)
+    if material is None or material.autor_id != autor_id:
+        raise NaoEAutorDoMaterial
+    # RN-086: uma sugestão decidida fica como está.
+    if sugestao.estado != EstadoSugestao.PENDENTE:
+        raise SugestaoJaDecidida
+
+    sugestao.estado = decisao
+    sugestao.decidida_em = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(sugestao)
+
+    anexo = await session.get(StoredFile, sugestao.anexo_id) if sugestao.anexo_id else None
+    return SugestaoRecebida(sugestao=sugestao, material=material, anexo=anexo)

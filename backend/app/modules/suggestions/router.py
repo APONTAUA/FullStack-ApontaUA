@@ -16,6 +16,7 @@ from backend.app.modules.storage.models import StoredFile
 from backend.app.modules.suggestions import service
 from backend.app.modules.suggestions.models import EstadoSugestao, Sugestao
 from backend.app.modules.suggestions.schemas import (
+    DecisaoSugestao,
     SugestaoCreate,
     SugestaoRead,
     SugestaoRecebidaRead,
@@ -49,6 +50,18 @@ ERROS_SUGESTAO = {
     materials_service.FormatoNaoSuportado: ERROS[materials_service.FormatoNaoSuportado],
     materials_service.FicheiroVazio: ERROS[materials_service.FicheiroVazio],
     materials_service.FicheiroDemasiadoGrande: ERROS[materials_service.FicheiroDemasiadoGrande],
+}
+
+ERROS_DECISAO = {
+    service.SugestaoNaoEncontrada: (status.HTTP_404_NOT_FOUND, "Suggestion not found."),
+    service.NaoEAutorDoMaterial: (
+        status.HTTP_403_FORBIDDEN,
+        "Only the author of the material can decide on its suggestions.",
+    ),
+    service.SugestaoJaDecidida: (
+        status.HTTP_409_CONFLICT,
+        "This suggestion has already been decided.",
+    ),
 }
 
 
@@ -121,3 +134,28 @@ async def listar_recebidas(
         )
         for item in recebidas
     ]
+
+
+@recebidas_router.patch(
+    "/{sugestao_id}/decisao",
+    response_model=SugestaoRecebidaRead,
+    summary="Aceita ou rejeita uma sugestão feita a um material do utilizador",
+)
+async def decidir(
+    sugestao_id: uuid.UUID,
+    dados: DecisaoSugestao,
+    autor_id: CurrentUserId,
+    session: Session,
+) -> SugestaoRecebidaRead:
+    try:
+        decidida = await service.decidir_sugestao(
+            session, sugestao_id, EstadoSugestao(dados.decisao), autor_id
+        )
+    except tuple(ERROS_DECISAO) as erro:
+        codigo, mensagem = ERROS_DECISAO[type(erro)]
+        raise HTTPException(status_code=codigo, detail=mensagem) from None
+
+    return SugestaoRecebidaRead(
+        **_para_leitura(decidida.sugestao, decidida.anexo).model_dump(),
+        material_titulo=decidida.material.titulo,
+    )
