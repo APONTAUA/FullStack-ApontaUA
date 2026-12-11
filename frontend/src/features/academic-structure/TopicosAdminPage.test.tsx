@@ -141,4 +141,30 @@ describe('TopicosAdminPage', () => {
     expect(screen.queryByRole('button', { name: 'Adicionar tópico' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^(Subir|Descer|Editar|Remover)/ })).not.toBeInTheDocument()
   })
+
+  it('o representante do curso gere os tópicos das UC desse curso (US-012)', async () => {
+    unidades = [{ ...UC, curso_id: 'lei' }]
+    override = (url) =>
+      url.endsWith('/representantes/me')
+        ? json([{ id: 'a1', curso: { id: 'lei', codigo: 'LEI', nome: 'LEI' }, unidade_curricular: null, atribuido_em: '' }])
+        : undefined
+    render(<TopicosAdminPage canManage={false} />)
+    await escolherUc()
+
+    expect(await screen.findByRole('button', { name: 'Adicionar tópico' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Editar Requisitos' })).toBeInTheDocument()
+  })
+
+  it('o representante não vê as ações numa UC fora do seu âmbito (US-012)', async () => {
+    unidades = [{ ...UC, curso_id: 'lei' }]
+    override = (url) =>
+      url.endsWith('/representantes/me')
+        ? json([{ id: 'a1', curso: null, unidade_curricular: { id: 'outra', codigo: '1', nome: 'Outra' }, atribuido_em: '' }])
+        : undefined
+    render(<TopicosAdminPage canManage={false} />)
+    await escolherUc()
+
+    expect(screen.queryByRole('button', { name: 'Adicionar tópico' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Editar Requisitos' })).not.toBeInTheDocument()
+  })
 })
