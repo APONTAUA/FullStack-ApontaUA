@@ -203,22 +203,27 @@ def _pdf_valido(conteudo: bytes, _extensao: str) -> bool:
         correspondencia = re.search(rb"startxref\s+(\d+)\s*$", conteudo[:final].rstrip())
         if correspondencia is None:
             continue
-        offset = int(correspondencia.group(1))
-        if offset < cabecalho.start() or offset >= final:
-            continue
-        marcador = conteudo[offset : offset + 64].lstrip()
-        if marcador.startswith(b"xref"):
-            if (
-                b"trailer" in conteudo[offset : correspondencia.start()]
-                and b"/Root" in conteudo[offset : correspondencia.start()]
+        offset_declarado = int(correspondencia.group(1))
+        # Leitores tolerantes aceitam PDFs cujo startxref é relativo ao cabeçalho
+        # %PDF, apesar de existir um preâmbulo. Primeiro tentamos a posição absoluta
+        # definida pelo formato; depois a posição relativa usada por esses ficheiros.
+        offsets = dict.fromkeys((offset_declarado, offset_declarado + cabecalho.start()))
+        for offset in offsets:
+            if offset < cabecalho.start() or offset >= final:
+                continue
+            marcador = conteudo[offset : offset + 64].lstrip()
+            if marcador.startswith(b"xref"):
+                if (
+                    b"trailer" in conteudo[offset : correspondencia.start()]
+                    and b"/Root" in conteudo[offset : correspondencia.start()]
+                ):
+                    return True
+                continue
+            objeto_xref = re.match(rb"\d+\s+\d+\s+obj\b", marcador)
+            if objeto_xref and re.search(
+                rb"/Type\s*/XRef", conteudo[offset : min(final, offset + 8192)]
             ):
                 return True
-            continue
-        objeto_xref = re.match(rb"\d+\s+\d+\s+obj\b", marcador)
-        if objeto_xref and re.search(
-            rb"/Type\s*/XRef", conteudo[offset : min(final, offset + 8192)]
-        ):
-            return True
     return False
 
 

@@ -51,8 +51,8 @@ services:
       - uploaded_files:/data/files
     read_only: true
     tmpfs:
-      # Starlette spools multipart uploads to /tmp; reserve room for the 25 MiB upload limit.
-      - /tmp:rw,noexec,nosuid,size=64m
+      # Starlette spools multipart uploads to /tmp; allow concurrent 25 MiB uploads plus overhead.
+      - /tmp:rw,noexec,nosuid,size=128m
     cap_drop:
       - ALL
     pids_limit: 128

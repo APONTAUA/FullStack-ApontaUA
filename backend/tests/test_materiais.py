@@ -369,7 +369,7 @@ async def test_markdown_nao_utf8_tem_mensagem_especifica(
         files=ficheiro("notas.md", "apontamentos com acento: é".encode("latin-1"), "text/markdown"),
     )
     assert response.status_code == 415
-    assert response.json()["detail"] == "O ficheiro Markdown deve estar codificado em UTF-8."
+    assert response.json()["detail"] == "The Markdown file must use UTF-8 encoding."
     assert storage.uploads == {}
 
 

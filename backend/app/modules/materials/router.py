@@ -81,7 +81,7 @@ ERROS = {
     ),
     service.MarkdownCodificacaoInvalida: (
         status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-        "O ficheiro Markdown deve estar codificado em UTF-8.",
+        "The Markdown file must use UTF-8 encoding.",
     ),
     service.FicheiroVazio: (status.HTTP_422_UNPROCESSABLE_CONTENT, "The file is empty."),
     service.FicheiroDemasiadoGrande: (

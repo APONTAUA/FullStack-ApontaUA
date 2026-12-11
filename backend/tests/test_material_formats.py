@@ -88,6 +88,22 @@ def test_pdf_valido_com_bom_ou_bytes_antes_do_cabecalho(prefixo: bytes) -> None:
     assert validar_conteudo("ficheiro.pdf", pdf_com_prefixo(pdf, prefixo)) is True
 
 
+@pytest.mark.parametrize("prefixo", [b"\xef\xbb\xbf", b"comentario\n"])
+def test_pdf_valido_com_startxref_relativo_ao_cabecalho(prefixo: bytes) -> None:
+    pdf = (FIXTURES / "sample.pdf").read_bytes()
+    com_offsets_absolutos = pdf_com_prefixo(pdf, prefixo)
+    # Alguns leitores aceitam preâmbulos mas os offsets continuam relativos a %PDF.
+    marcador = re.search(rb"startxref\s+(\d+)", com_offsets_absolutos)
+    assert marcador is not None
+    deslocamento = len(prefixo)
+    com_offsets_relativos = (
+        com_offsets_absolutos[: marcador.start(1)]
+        + str(int(marcador.group(1)) - deslocamento).encode()
+        + com_offsets_absolutos[marcador.end(1) :]
+    )
+    assert validar_conteudo("ficheiro.pdf", com_offsets_relativos) is True
+
+
 def test_pdf_com_cabecalho_na_janela_inicial_e_aceite() -> None:
     pdf = (FIXTURES / "sample.pdf").read_bytes()
     assert validar_conteudo("ficheiro.pdf", pdf_com_prefixo(pdf, b" " * 1000)) is True
