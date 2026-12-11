@@ -1,0 +1,134 @@
+{
+  ".doc": {
+    "file": "sample.doc",
+    "produced_by": "LibreOffice 24.2.7.2",
+    "effective_format": "OLE Compound File / Word binary",
+    "size_bytes": 9216,
+    "sha256": "a3c714fd37dd6cc0d780b42b717e236cfee82dbbb4be7a887791a8c29b1fee7e",
+    "validation_tools": {
+      "office": "LibreOffice 24.2.7.2",
+      "image": null
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  },
+  ".docx": {
+    "file": "sample.docx",
+    "produced_by": "LibreOffice 24.2.7.2",
+    "effective_format": "Office Open XML WordprocessingML",
+    "size_bytes": 4977,
+    "sha256": "83fe5aad917e68ab168f81e860b8da7f8c93eb2ab6aa2ffd40ca4296e2b6947f",
+    "validation_tools": {
+      "office": "LibreOffice 24.2.7.2",
+      "image": null
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  },
+  ".jpeg": {
+    "file": "sample.jpeg",
+    "produced_by": "Pillow 11.3.0",
+    "effective_format": "JPEG image",
+    "size_bytes": 633,
+    "sha256": "cb5b87427870e0163abd284cd39e76827ad34a8ab2d28ab6975a287107900727",
+    "validation_tools": {
+      "office": null,
+      "image": "Pillow 11.3.0"
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  },
+  ".jpg": {
+    "file": "sample.jpg",
+    "produced_by": "Pillow 11.3.0",
+    "effective_format": "JPEG image",
+    "size_bytes": 633,
+    "sha256": "cb5b87427870e0163abd284cd39e76827ad34a8ab2d28ab6975a287107900727",
+    "validation_tools": {
+      "office": null,
+      "image": "Pillow 11.3.0"
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  },
+  ".md": {
+    "file": "sample.md",
+    "produced_by": "Hand-authored UTF-8 test text",
+    "effective_format": "UTF-8 Markdown",
+    "size_bytes": 68,
+    "sha256": "2dd424955617041279630f0d6ee9adcc659d1188901b83e2d12c07da1bbfa9ee",
+    "validation_tools": {
+      "office": null,
+      "image": null
+    },
+    "external_open_validation": "UTF-8 decode validated"
+  },
+  ".pdf": {
+    "file": "sample.pdf",
+    "produced_by": "LibreOffice 24.2.7.2",
+    "effective_format": "PDF 1.x document",
+    "size_bytes": 11106,
+    "sha256": "5e453f6af860c3827c5b29252febef34fb080fa9df490d1ae6475deca9c1a7a8",
+    "validation_tools": {
+      "office": "LibreOffice 24.2.7.2",
+      "image": null
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  },
+  ".png": {
+    "file": "sample.png",
+    "produced_by": "Pillow 11.3.0",
+    "effective_format": "PNG image",
+    "size_bytes": 77,
+    "sha256": "4828f5acfc3361ff59f716c8f172867309ac61eb446bfb5400479e7059a165d9",
+    "validation_tools": {
+      "office": null,
+      "image": "Pillow 11.3.0"
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  },
+  ".ppt": {
+    "file": "sample.ppt",
+    "produced_by": "LibreOffice 24.2.7.2",
+    "effective_format": "OLE Compound File / PowerPoint binary",
+    "size_bytes": 459264,
+    "sha256": "5401affb4f24309e8f7e51529223fa81fa8517c8a3d79d8e708bdc260f73bd09",
+    "validation_tools": {
+      "office": "LibreOffice 24.2.7.2",
+      "image": null
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  },
+  ".pptx": {
+    "file": "sample.pptx",
+    "produced_by": "LibreOffice 24.2.7.2",
+    "effective_format": "Office Open XML PresentationML",
+    "size_bytes": 8107,
+    "sha256": "a977607a83803f798c4d17bec2944f459af87c657b6c9b516caa2cef36303f75",
+    "validation_tools": {
+      "office": "LibreOffice 24.2.7.2",
+      "image": null
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  },
+  ".xls": {
+    "file": "sample.xls",
+    "produced_by": "LibreOffice 24.2.7.2",
+    "effective_format": "OLE Compound File / Excel binary",
+    "size_bytes": 5632,
+    "sha256": "24866eadd71b55836bb9746e0215909d2b749077c292f0e39d087606c226fa57",
+    "validation_tools": {
+      "office": "LibreOffice 24.2.7.2",
+      "image": null
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  },
+  ".xlsx": {
+    "file": "sample.xlsx",
+    "produced_by": "LibreOffice 24.2.7.2",
+    "effective_format": "Office Open XML SpreadsheetML",
+    "size_bytes": 5518,
+    "sha256": "d7840cd9bd6b1acd4758fe7eb41b06db06ba65f40ef1532b54e5271165102568",
+    "validation_tools": {
+      "office": "LibreOffice 24.2.7.2",
+      "image": null
+    },
+    "external_open_validation": "opened and saved by generating application; images decoded using Pillow"
+  }
+}

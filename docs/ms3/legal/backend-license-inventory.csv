@@ -1,32 +1,81 @@
 ﻿Nome,Versão resolvida,Tipo,Utilização,Licença,Fonte,Observações
 apontaua-backend,0.1.0,Projeto ApontaUA,Código fonte do backend; não é dependência de terceiros,Não declarada,pyproject.toml,A licença do código próprio ainda não foi escolhida
+aiosqlite,0.22.1,Direta teste,Ferramenta de testes declarada no grupo test do pyproject.toml,OSI Approved :: MIT License,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Classificador PyPI; expressão SPDX não fornecida
+alembic,1.20.1,Direta runtime,Dependência declarada em pyproject.toml,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 annotated-doc,0.0.5,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 annotated-types,0.8.0,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 anyio,4.16.0,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+argon2-cffi,25.1.0,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+argon2-cffi-bindings,26.2.0,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 asyncpg,0.32.0,Direta runtime,Dependência declarada em pyproject.toml,Apache-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+bidict,0.24.1,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+blinker,1.9.0,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+brotli,1.2.1,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+certifi,2026.10.23,Transitiva runtime,Dependência resolvida por uv.lock,MPL-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License); rever obrigações por ficheiro em caso de modificação/redistribuição
+cffi,2.1.1,Transitiva runtime,Dependência resolvida por uv.lock,MIT-0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+charset-normalizer,3.5.2,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
 click,8.5.1,Transitiva runtime,Dependência resolvida por uv.lock,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+colorama,0.4.6,Transitiva teste,Dependência das ferramentas de testes resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+configargparse,1.10.1,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+defusedxml,0.7.1,Direta runtime,Dependência declarada em pyproject.toml,PSFL,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 fastapi,0.162.2,Direta runtime,Dependência declarada em pyproject.toml,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+flask,3.1.3,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+flask-cors,6.0.5,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+flask-login,0.6.3,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+gevent,26.9.0,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+geventhttpclient,2.6.2,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
 greenlet,3.5.6,Transitiva runtime,Dependência resolvida por uv.lock,MIT AND PSF-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 h11,0.16.0,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
-hatchling,1.33.0,Direta build,Build backend declarado em pyproject.toml e incluído no grupo build,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+hatchling,1.33.0,Direta build,Build backend declarado em pyproject.toml e incluído no grupo build,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+httpcore,1.0.9,Transitiva teste,Dependência das ferramentas de testes resolvida por uv.lock,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 httptools,0.9.0,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+httpx,0.28.1,Direta teste,Ferramenta de testes declarada no grupo test do pyproject.toml,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 idna,3.20,Transitiva runtime,Dependência resolvida por uv.lock,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+iniconfig,2.3.1,Transitiva teste,Dependência das ferramentas de testes resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+itsdangerous,2.2.0,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+jinja2,3.1.6,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+locust,2.47.0,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+mako,1.4.3,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+markupsafe,3.0.4,Transitiva runtime,Dependência resolvida por uv.lock,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+minio,7.2.20,Direta runtime,Dependência declarada em pyproject.toml,Apache-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+msgpack,1.2.4,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+olefile,0.47,Direta runtime,Dependência declarada em pyproject.toml,BSD,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 opentelemetry-api,1.45.2,Transitiva runtime,Dependência resolvida por uv.lock,Apache-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 packaging,26.3,Transitiva build,Dependência resolvida por uv.lock,Apache-2.0 OR BSD-2-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,"Metadados da distribuição (License-Expression/License); expressão alternativa, confirmar a opção de distribuição escolhida"
-pathspec,1.1.1,Transitiva build,Dependência resolvida por uv.lock,MPL-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Ficheiro LICENSE da distribuição; classifier confirma MPL 2.0; rever obrigações por ficheiro em caso de modificação/redistribuição
+pathspec,1.1.1,Transitiva build,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
 pluggy,1.7.0,Transitiva build,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+psutil,7.2.2,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+pycparser,3.12,Transitiva runtime,Dependência resolvida por uv.lock,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+pycryptodome,4.5.0,Transitiva runtime,Dependência resolvida por uv.lock,BSD-2-Clause AND Unlicense AND MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 pydantic,2.14.3,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 pydantic-core,2.50.4,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 pydantic-settings,2.16.2,Direta runtime,Dependência declarada em pyproject.toml,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+pygments,2.21.0,Transitiva teste,Dependência das ferramentas de testes resolvida por uv.lock,BSD-2-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+pytest,8.4.2,Direta teste,Ferramenta de testes declarada no grupo test do pyproject.toml,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+pytest-asyncio,1.5.0,Direta teste,Ferramenta de testes declarada no grupo test do pyproject.toml,Apache-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 python-dotenv,1.2.4,Transitiva runtime,Dependência resolvida por uv.lock,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+python-engineio,4.15.1,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+python-multipart,0.0.34,Direta runtime,Dependência declarada em pyproject.toml,Apache-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+python-socketio,5.18.1,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+pywin32,312,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
 pyyaml,6.0.3,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+pyzmq,27.3.0,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+requests,2.34.2,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+ruff,0.17.5,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+simple-websocket,1.1.0,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
 sqlalchemy,2.1.8,Direta runtime,Dependência declarada em pyproject.toml,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 starlette,1.10.0,Transitiva runtime,Dependência resolvida por uv.lock,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
-tomlkit,0.15.2,Transitiva build,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
-trove-classifiers,2026.9.21.13,Transitiva build,Dependência resolvida por uv.lock,Apache-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Ficheiro LICENSE da distribuição; classifier confirma Apache Software License
+tomlkit,0.15.2,Transitiva build,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+trove-classifiers,2026.9.21.13,Transitiva build,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
 typing-extensions,4.16.0,Transitiva runtime,Dependência resolvida por uv.lock,PSF-2.0,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 typing-inspection,0.4.5,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+urllib3,2.8.0,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 uvicorn,0.54.0,Direta runtime,Dependência declarada em pyproject.toml,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 uvloop,0.23.0,Transitiva runtime,Dependência resolvida por uv.lock,MIT License,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
 watchfiles,1.3.0,Transitiva runtime,Dependência resolvida por uv.lock,MIT,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+websocket-client,1.9.2,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
 websockets,17.4,Transitiva runtime,Dependência resolvida por uv.lock,BSD-3-Clause,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Metadados da distribuição (License-Expression/License)
+werkzeug,3.1.9,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+wsproto,1.3.2,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+zope-event,6.2,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
+zope-interface,8.7,Transitiva runtime,Dependência resolvida por uv.lock,Não confirmada,uv.lock e metadados/ficheiros LICENSE da distribuição instalada,Pacote não instalado neste ambiente
