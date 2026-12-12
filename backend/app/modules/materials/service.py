@@ -22,6 +22,7 @@ from backend.app.modules.materials.models import (
     EstadoMaterial,
     Material,
     OrigemMaterial,
+    RegistoDescarga,
     VersaoMaterial,
 )
 from backend.app.modules.materials.schemas import AssociacaoUpdate, MaterialCreate, MaterialUpdate
@@ -419,17 +420,21 @@ class Download:
 
 
 async def preparar_download(
-    session: AsyncSession, armazenamento: Armazenamento, material_id: uuid.UUID
+    session: AsyncSession,
+    armazenamento: Armazenamento,
+    material_id: uuid.UUID,
+    utilizador_id: uuid.UUID,
 ) -> Download:
     """URL temporário para o ficheiro original da versão atual (US-030).
 
     Só materiais publicados podem ser descarregados; o ficheiro é entregue tal como foi
-    enviado, com o nome original (critérios 3 e 4).
+    enviado, com o nome original (critérios 3 e 4). A descarga só fica registada quando o
+    link é entregue; o ficheiro segue depois diretamente do armazenamento para o utilizador.
     """
     material = await session.get(Material, material_id)
     if material is None or material.estado != EstadoMaterial.PUBLICADO:
         raise MaterialNaoEncontrado
-    _, ficheiro = await _versao_atual(session, material.id)
+    versao, ficheiro = await _versao_atual(session, material.id)
     # Critério 6: avisar quando o ficheiro já não está no armazenamento.
     if not await armazenamento.exists(ficheiro.object_key):
         logger.warning(
@@ -445,4 +450,8 @@ async def preparar_download(
         file_name=ficheiro.original_name,
         content_type=ficheiro.mime_type,
     )
+    session.add(
+        RegistoDescarga(material_id=material.id, versao=versao.numero, utilizador_id=utilizador_id)
+    )
+    await session.commit()
     return Download(url=url, expira_em=expira_em, ficheiro=ficheiro)

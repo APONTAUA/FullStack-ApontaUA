@@ -15,7 +15,13 @@ from backend.app.api.openapi import (
 )
 from backend.app.core.config import settings
 from backend.app.core.database import get_db_session
-from backend.app.core.permissions import CurrentUser, CurrentUserId, Papel, require_roles
+from backend.app.core.permissions import (
+    CurrentUser,
+    CurrentUserId,
+    Papel,
+    UtilizadorAutenticado,
+    require_roles,
+)
 from backend.app.modules.materials import service
 from backend.app.modules.materials.formats import TIPOS_POR_EXTENSAO
 from backend.app.modules.materials.models import CategoriaMaterial
@@ -388,15 +394,18 @@ def _para_resumo(publicacao: service.Publicacao, utilizador_id: uuid.UUID) -> Ma
 )
 async def descarregar(
     material_id: uuid.UUID,
+    utilizador: Annotated[UtilizadorAutenticado, Depends(require_roles(*Papel))],
     session: Session,
     armazenamento: Armazenamento,
 ) -> DownloadRead:
     """US-030: descarrega o ficheiro original de um material publicado.
 
-    Ainda sem exigir sessão (critérios 2 e 5): a autenticação não está concluída.
+    Exige um utilizador autenticado com um papel na plataforma (critérios 2 e 5).
     """
     try:
-        download = await service.preparar_download(session, armazenamento, material_id)
+        download = await service.preparar_download(
+            session, armazenamento, material_id, utilizador.id
+        )
     except service.MaterialNaoEncontrado:
         codigo, mensagem = ERROS_ASSOCIACAO[service.MaterialNaoEncontrado]
         raise HTTPException(status_code=codigo, detail=mensagem) from None

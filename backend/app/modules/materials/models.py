@@ -119,3 +119,24 @@ class VersaoMaterial(Base):
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     material: Mapped[Material] = relationship(back_populates="versoes")
+
+
+class RegistoDescarga(Base):
+    """Uma descarga entregue (US-030), para a reputação as poder contar (US-051).
+
+    Guarda todas, sem deduplicar. Se a conta for apagada, o registo fica sem utilizador (RGPD).
+    """
+
+    __tablename__ = "registo_descarga"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    material_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("material.id", ondelete="RESTRICT"), index=True
+    )
+    versao: Mapped[int] = mapped_column(Integer)
+    utilizador_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("utilizador.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    descarregado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
