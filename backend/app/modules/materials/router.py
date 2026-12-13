@@ -18,6 +18,7 @@ from backend.app.core.database import get_db_session
 from backend.app.core.permissions import CurrentUser, CurrentUserId, Papel, require_roles
 from backend.app.modules.materials import service
 from backend.app.modules.materials.formats import TIPOS_POR_EXTENSAO
+from backend.app.modules.materials.models import CategoriaMaterial
 from backend.app.modules.materials.schemas import (
     AssociacaoUpdate,
     DownloadRead,
@@ -80,6 +81,10 @@ ERROS = {
         status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
         f"Unsupported file format. Accepted formats: {FORMATOS}.",
     ),
+    service.MarkdownCodificacaoInvalida: (
+        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        "The Markdown file must use UTF-8 encoding.",
+    ),
     service.FicheiroVazio: (status.HTTP_422_UNPROCESSABLE_CONTENT, "The file is empty."),
     service.FicheiroDemasiadoGrande: (
         status.HTTP_413_CONTENT_TOO_LARGE,
@@ -106,7 +111,10 @@ ERROS = {
             "O ficheiro excede o limite configurado.",
             "The file exceeds the maximum size.",
         ),
-        415: error_response("A extensão do ficheiro não é aceite.", "Unsupported file format."),
+        415: error_response(
+            "O formato não é aceite ou a extensão, o conteúdo e o MIME são incompatíveis.",
+            "Unsupported or mismatched file format.",
+        ),
         422: unprocessable_response(
             "Os metadados são inválidos, o ficheiro está vazio ou o tópico não pertence à UC.",
             "The topic does not belong to the selected course unit.",
@@ -275,6 +283,7 @@ async def pesquisar(
     q: Annotated[str, Query(min_length=1, max_length=200)],
     session: Session,
     uc_id: uuid.UUID | None = None,
+    categoria: CategoriaMaterial | None = None,
     ano_letivo: Annotated[str | None, Query(pattern=r"^\d{4}/\d{4}$")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -288,7 +297,8 @@ async def pesquisar(
             )
 
     resultados = await service.pesquisar_materiais(
-        session, q, uc_id=uc_id, ano_letivo=ano_letivo, limit=limit, offset=offset
+        session, q, uc_id=uc_id, categoria=categoria,
+        ano_letivo=ano_letivo, limit=limit, offset=offset
     )
 
     return [

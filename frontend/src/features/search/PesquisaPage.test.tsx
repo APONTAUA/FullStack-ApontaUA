@@ -101,6 +101,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
 
     const q = (url.searchParams.get('q') ?? '').toLowerCase()
     const ucId = url.searchParams.get('uc_id')
+    const categoria = url.searchParams.get('categoria')
     const anoLetivo = url.searchParams.get('ano_letivo')
 
     return json(
@@ -108,6 +109,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
         (material) =>
           material.titulo.toLowerCase().includes(q) &&
           (!ucId || material.uc_id === ucId) &&
+          (!categoria || material.categoria === categoria) &&
           (!anoLetivo || material.ano_letivo === anoLetivo),
       ),
     )
@@ -201,6 +203,70 @@ describe('PesquisaPage — US-034', () => {
   })
 })
 
+describe('PesquisaPage — US-035', () => {
+  it('permite selecionar e pesquisar por categoria', async () => {
+    render(<PesquisaPage />)
+
+    for (const nome of [
+      'Apontamentos',
+      'Apresentação',
+      'Exercícios',
+      'Exame',
+      'Soluções',
+      'Outro',
+    ]) {
+      expect(screen.getByRole('option', { name: nome })).toBeInTheDocument()
+    }
+
+    fireEvent.change(screen.getByLabelText('Categoria (opcional)'), {
+      target: { value: 'apontamentos' },
+    })
+
+    escreverPesquisa('algoritmos')
+
+    expect(await screen.findByText('Algoritmos distribuídos')).toBeInTheDocument()
+    expect(screen.queryByText('Algoritmos e redes')).not.toBeInTheDocument()
+
+    expect(consultas[0].searchParams.get('categoria')).toBe('apontamentos')
+    expect(consultas[0].searchParams.get('q')).toBe('algoritmos')
+  })
+
+  it('combina categoria e UC e permite remover apenas a categoria', async () => {
+    render(<PesquisaPage />)
+
+    await screen.findByRole('option', { name: /Engenharia de Software/ })
+
+    fireEvent.change(screen.getByLabelText('Unidade curricular (opcional)'), {
+      target: { value: 'uc2' },
+    })
+
+    fireEvent.change(screen.getByLabelText('Categoria (opcional)'), {
+      target: { value: 'apontamentos' },
+    })
+
+    escreverPesquisa('algoritmos')
+
+    expect(
+      await screen.findByText('Não foram encontrados materiais para esta pesquisa.'),
+    ).toBeInTheDocument()
+
+    expect(consultas[0].searchParams.get('uc_id')).toBe('uc2')
+    expect(consultas[0].searchParams.get('categoria')).toBe('apontamentos')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover categoria' }))
+
+    expect(await screen.findByText('Algoritmos e redes')).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(consultas).toHaveLength(2)
+    })
+
+    expect(consultas[1].searchParams.get('uc_id')).toBe('uc2')
+    expect(consultas[1].searchParams.has('categoria')).toBe(false)
+    expect(screen.getByLabelText('Categoria (opcional)')).toHaveValue('')
+    expect(screen.getByLabelText('Unidade curricular (opcional)')).toHaveValue('uc2')
+  })
+})
 
 describe('PesquisaPage — US-036', () => {
   it('filtra por ano letivo e permite remover o filtro', async () => {
@@ -290,5 +356,39 @@ describe('PesquisaPage — US-036', () => {
 
     expect(consultas[2].searchParams.get('uc_id')).toBe('uc2')
     expect(consultas[2].searchParams.has('ano_letivo')).toBe(false)
+  })
+})
+
+describe('PesquisaPage — US-035 + US-036', () => {
+  it('combina categoria e ano letivo e permite remover a categoria', async () => {
+    render(<PesquisaPage />)
+
+    await screen.findByRole('option', { name: '2025/2026' })
+
+    fireEvent.change(screen.getByLabelText('Categoria (opcional)'), {
+      target: { value: 'apontamentos' },
+    })
+    fireEvent.change(screen.getByLabelText('Ano letivo (opcional)'), {
+      target: { value: '2025/2026' },
+    })
+
+    escreverPesquisa('algoritmos')
+
+    expect(await screen.findByText('Algoritmos distribuídos')).toBeInTheDocument()
+    expect(screen.queryByText('Algoritmos e redes')).not.toBeInTheDocument()
+    expect(screen.queryByText('Algoritmos sem ano')).not.toBeInTheDocument()
+
+    expect(consultas[0].searchParams.get('categoria')).toBe('apontamentos')
+    expect(consultas[0].searchParams.get('ano_letivo')).toBe('2025/2026')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover categoria' }))
+
+    await waitFor(() => {
+      expect(consultas).toHaveLength(2)
+    })
+
+    expect(consultas[1].searchParams.has('categoria')).toBe(false)
+    expect(consultas[1].searchParams.get('ano_letivo')).toBe('2025/2026')
+    expect(screen.getByLabelText('Ano letivo (opcional)')).toHaveValue('2025/2026')
   })
 })

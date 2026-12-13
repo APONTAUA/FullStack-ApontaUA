@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../services/api/client'
 import { BotaoDescarregar } from '../materiais/BotaoDescarregar'
+import { PublicarMaterialForm } from '../materiais/PublicarMaterialForm'
 import {
   listAnosLetivos,
   listCursos,
@@ -360,6 +361,12 @@ export function NavegacaoPage() {
               ))}
             </ul>
           )}
+          <PublicarMaterialForm
+            key={topico.id}
+            ucId={topico.uc_id}
+            topicoId={topico.id}
+            onPublished={() => setRefreshMateriais((version) => version + 1)}
+          />
         </section>
       )}
     </section>

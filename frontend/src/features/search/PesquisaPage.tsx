@@ -9,7 +9,7 @@ import {
 import { ApiError } from '../../services/api/client'
 import { pesquisarMateriais, type MaterialPesquisa } from './api'
 
-type Pesquisa = { q: string; ucId: string; anoLetivo: string }
+type Pesquisa = { q: string; ucId: string; categoria: string; anoLetivo: string }
 
 type Resultado = {
   chave: string
@@ -40,6 +40,7 @@ function formatarData(data: string): string {
 export function PesquisaPage() {
   const [termo, setTermo] = useState('')
   const [ucId, setUcId] = useState('')
+  const [categoria, setCategoria] = useState('')
   const [anoLetivo, setAnoLetivo] = useState('')
   const [anosLetivos, setAnosLetivos] = useState<AnoLetivo[]>([])
   const [anosLoading, setAnosLoading] = useState(true)
@@ -101,6 +102,7 @@ export function PesquisaPage() {
     pesquisarMateriais(
       pesquisa.q,
       pesquisa.ucId || undefined,
+      pesquisa.categoria || undefined,
       pesquisa.anoLetivo || undefined,
     )
       .then((materiais) => {
@@ -123,6 +125,13 @@ export function PesquisaPage() {
     )
   }
 
+  function alterarCategoria(novaCategoria: string) {
+    setCategoria(novaCategoria)
+    setPesquisa((anterior) =>
+      anterior ? { ...anterior, categoria: novaCategoria } : null,
+    )
+  }
+
   function alterarFiltroAnoLetivo(novoAnoLetivo: string) {
     setAnoLetivo(novoAnoLetivo)
     setPesquisa((anterior) =>
@@ -135,7 +144,7 @@ export function PesquisaPage() {
     const q = termo.trim()
     if (!q) return
 
-    setPesquisa({ q, ucId, anoLetivo })
+    setPesquisa({ q, ucId, categoria, anoLetivo })
   }
 
   const chaveAtual = pesquisa ? JSON.stringify(pesquisa) : null
@@ -146,7 +155,7 @@ export function PesquisaPage() {
     <section className="card" aria-labelledby="pesquisa-titulo">
       <h2 id="pesquisa-titulo">Pesquisar materiais</h2>
       <p className="section-intro">
-        Pesquisa materiais académicos e filtra os resultados por unidade curricular e ano letivo.
+        Pesquisa materiais académicos e filtra os resultados por unidade curricular, categoria e ano letivo.
       </p>
 
       <form onSubmit={submeterPesquisa}>
@@ -175,6 +184,22 @@ export function PesquisaPage() {
             {unidades.map((uc) => (
               <option key={uc.id} value={uc.id}>
                 {uc.nome} ({uc.codigo})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="pesquisa-categoria">Categoria (opcional)</label>
+          <select
+            id="pesquisa-categoria"
+            value={categoria}
+            onChange={(evento) => alterarCategoria(evento.target.value)}
+          >
+            <option value="">Todas as categorias</option>
+            {Object.entries(CATEGORIAS).map(([valor, nome]) => (
+              <option key={valor} value={valor}>
+                {nome}
               </option>
             ))}
           </select>
@@ -218,6 +243,16 @@ export function PesquisaPage() {
             onClick={() => alterarFiltro('')}
           >
             Remover filtro
+          </button>
+        )}
+
+        {categoria && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => alterarCategoria('')}
+          >
+            Remover categoria
           </button>
         )}
 
