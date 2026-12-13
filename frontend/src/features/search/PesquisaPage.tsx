@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 
 import {
+  listAnosLetivos,
   listUnidadesCurriculares,
+  type AnoLetivo,
   type UnidadeCurricular,
 } from '../academic-structure/api'
 import { ApiError } from '../../services/api/client'
 import { pesquisarMateriais, type MaterialPesquisa } from './api'
 
-type Pesquisa = { q: string; ucId: string; categoria: string }
+type Pesquisa = { q: string; ucId: string; categoria: string; anoLetivo: string }
 
 type Resultado = {
   chave: string
@@ -39,6 +41,10 @@ export function PesquisaPage() {
   const [termo, setTermo] = useState('')
   const [ucId, setUcId] = useState('')
   const [categoria, setCategoria] = useState('')
+  const [anoLetivo, setAnoLetivo] = useState('')
+  const [anosLetivos, setAnosLetivos] = useState<AnoLetivo[]>([])
+  const [anosLoading, setAnosLoading] = useState(true)
+  const [anosErro, setAnosErro] = useState<string | null>(null)
   const [unidades, setUnidades] = useState<UnidadeCurricular[]>([])
   const [unidadesLoading, setUnidadesLoading] = useState(true)
   const [unidadesErro, setUnidadesErro] = useState<string | null>(null)
@@ -65,6 +71,29 @@ export function PesquisaPage() {
   }, [])
 
   useEffect(() => {
+    let ativo = true
+
+    listAnosLetivos()
+      .then((dados) => {
+        if (ativo) {
+          setAnosLetivos(
+            [...dados].sort((a, b) => b.ano_inicio - a.ano_inicio),
+          )
+        }
+      })
+      .catch((erro: unknown) => {
+        if (ativo) setAnosErro(mensagemErro(erro))
+      })
+      .finally(() => {
+        if (ativo) setAnosLoading(false)
+      })
+
+    return () => {
+      ativo = false
+    }
+  }, [])
+
+  useEffect(() => {
     if (!pesquisa) return
 
     let ativo = true
@@ -74,6 +103,7 @@ export function PesquisaPage() {
       pesquisa.q,
       pesquisa.ucId || undefined,
       pesquisa.categoria || undefined,
+      pesquisa.anoLetivo || undefined,
     )
       .then((materiais) => {
         if (ativo) setResultado({ chave, materiais })
@@ -102,12 +132,19 @@ export function PesquisaPage() {
     )
   }
 
+  function alterarFiltroAnoLetivo(novoAnoLetivo: string) {
+    setAnoLetivo(novoAnoLetivo)
+    setPesquisa((anterior) =>
+      anterior ? { ...anterior, anoLetivo: novoAnoLetivo } : null,
+    )
+  }
+
   function submeterPesquisa(evento: React.SubmitEvent<HTMLFormElement>) {
     evento.preventDefault()
     const q = termo.trim()
     if (!q) return
 
-    setPesquisa({ q, ucId, categoria })
+    setPesquisa({ q, ucId, categoria, anoLetivo })
   }
 
   const chaveAtual = pesquisa ? JSON.stringify(pesquisa) : null
@@ -118,7 +155,7 @@ export function PesquisaPage() {
     <section className="card" aria-labelledby="pesquisa-titulo">
       <h2 id="pesquisa-titulo">Pesquisar materiais</h2>
       <p className="section-intro">
-        Pesquisa materiais académicos e filtra os resultados por unidade curricular e categoria.
+        Pesquisa materiais académicos e filtra os resultados por unidade curricular, categoria e ano letivo.
       </p>
 
       <form onSubmit={submeterPesquisa}>
@@ -168,6 +205,30 @@ export function PesquisaPage() {
           </select>
         </div>
 
+        <div className="field uc-select">
+          <label htmlFor="pesquisa-ano-letivo">Ano letivo (opcional)</label>
+          <select
+            id="pesquisa-ano-letivo"
+            value={anoLetivo}
+            onChange={(evento) => alterarFiltroAnoLetivo(evento.target.value)}
+            disabled={anosLoading || anosErro !== null}
+          >
+            <option value="">Todos os anos letivos</option>
+            {anosLetivos.map((ano) => (
+              <option key={ano.id} value={`${ano.ano_inicio}/${ano.ano_fim}`}>
+                {ano.ano_inicio}/{ano.ano_fim}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {anosLoading && <p>A carregar anos letivos…</p>}
+        {anosErro && (
+          <p className="status status-error" role="alert">
+            {anosErro}
+          </p>
+        )}
+
         {unidadesLoading && <p>A carregar unidades curriculares…</p>}
         {unidadesErro && (
           <p className="status status-error" role="alert">
@@ -192,6 +253,16 @@ export function PesquisaPage() {
             onClick={() => alterarCategoria('')}
           >
             Remover categoria
+          </button>
+        )}
+
+        {anoLetivo && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => alterarFiltroAnoLetivo('')}
+          >
+            Remover filtro de ano letivo
           </button>
         )}
 

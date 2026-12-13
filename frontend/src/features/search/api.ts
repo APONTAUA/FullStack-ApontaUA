@@ -18,6 +18,7 @@ export function pesquisarMateriais(
   pesquisa: string,
   ucId?: string,
   categoria?: string,
+  anoLetivo?: string,
 ): Promise<MaterialPesquisa[]> {
   const params = new URLSearchParams({
     q: pesquisa.trim(),
@@ -28,6 +29,10 @@ export function pesquisarMateriais(
   }
   if (categoria) {
     params.set('categoria', categoria)
+  }
+
+  if (anoLetivo) {
+    params.set('ano_letivo', anoLetivo)
   }
 
   return apiRequest<MaterialPesquisa[]>(
