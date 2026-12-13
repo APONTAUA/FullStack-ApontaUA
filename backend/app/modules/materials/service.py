@@ -271,6 +271,7 @@ async def pesquisar_materiais(
     *,
     uc_id: uuid.UUID | None = None,
     categoria: CategoriaMaterial | None = None,
+    origem: OrigemMaterial | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> list[tuple[Material, uuid.UUID]]:
@@ -294,6 +295,9 @@ async def pesquisar_materiais(
 
     if categoria is not None:
         condicoes.append(Material.categoria == categoria)
+
+    if origem is not None:
+        condicoes.append(Material.origem == origem)
 
     consulta = (
         select(Material, Topico.uc_id)
