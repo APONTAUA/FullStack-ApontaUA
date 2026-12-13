@@ -18,7 +18,7 @@ from backend.app.core.database import get_db_session
 from backend.app.core.permissions import CurrentUser, CurrentUserId, Papel, require_roles
 from backend.app.modules.materials import service
 from backend.app.modules.materials.formats import TIPOS_POR_EXTENSAO
-from backend.app.modules.materials.models import CategoriaMaterial
+from backend.app.modules.materials.models import CategoriaMaterial, OrigemMaterial
 from backend.app.modules.materials.schemas import (
     AssociacaoUpdate,
     DownloadRead,
@@ -285,6 +285,7 @@ async def pesquisar(
     uc_id: uuid.UUID | None = None,
     categoria: CategoriaMaterial | None = None,
     ano_letivo: Annotated[str | None, Query(pattern=r"^\d{4}/\d{4}$")] = None,
+    origem: OrigemMaterial | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[MaterialSearchRead]:
@@ -298,7 +299,10 @@ async def pesquisar(
 
     resultados = await service.pesquisar_materiais(
         session, q, uc_id=uc_id, categoria=categoria,
-        ano_letivo=ano_letivo, limit=limit, offset=offset
+        ano_letivo=ano_letivo,
+        origem=origem,
+        limit=limit,
+        offset=offset
     )
 
     return [
