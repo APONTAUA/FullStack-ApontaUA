@@ -71,3 +71,11 @@ async def client(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIter
             yield http_client
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _auth_mode_dev(monkeypatch):
+    """Os testes correm em AUTH_MODE=dev, seja qual for o .env local (EPIC-10)."""
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "auth_mode", "dev")
