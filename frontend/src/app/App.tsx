@@ -12,10 +12,11 @@ import { getUtilizadorAtual, type Papel } from '../features/utilizadores/api'
 import { RepresentantesAdminPage } from '../features/representantes/RepresentantesAdminPage'
 import { UtilizadoresAdminPage } from '../features/utilizadores/UtilizadoresAdminPage'
 import { DEV_USERS, getDevUserId, setDevUserId } from '../services/api/client'
+import { AUTH_MODE, terminarSessao, utilizadorAtual } from '../services/auth/keycloak'
 
 type Secao = 'navegar' | 'pesquisar' | 'cursos' | 'topicos' | 'utilizadores' | 'contribuicoes' | 'sugestoes' | 'auditoria' | 'representantes' | 'perfil'
 
-type Sessao = { id: string | null; papeis: Papel[] }
+type Sessao = { id: string | null; nome: string | null; papeis: Papel[] }
 
 const SECOES: { id: Secao; label: string; soAdministrador?: boolean }[] = [
   { id: 'navegar', label: 'Navegar' },
@@ -32,7 +33,10 @@ const SECOES: { id: Secao; label: string; soAdministrador?: boolean }[] = [
 
 export function App() {
   const [devUserId, setDevUser] = useState(getDevUserId())
-  const [sessao, setSessao] = useState<Sessao>({ id: null, papeis: [] })
+  // US-075: com Keycloak, a sessão já foi iniciada em main.tsx antes de a App ser desenhada.
+  const autenticado = AUTH_MODE === 'keycloak' ? utilizadorAtual() : null
+  const userId = autenticado?.id ?? devUserId
+  const [sessao, setSessao] = useState<Sessao>({ id: null, nome: null, papeis: [] })
   const [secao, setSecao] = useState<Secao>('navegar')
 
   // US-009: as permissões mostradas na interface vêm dos papéis guardados no servidor.
@@ -41,15 +45,15 @@ export function App() {
     let active = true
     getUtilizadorAtual()
       .then((utilizador) => {
-        if (active) setSessao({ id: utilizador.id, papeis: utilizador.papeis ?? [] })
+        if (active) setSessao({ id: utilizador.id, nome: utilizador.nome_visivel, papeis: utilizador.papeis ?? [] })
       })
       .catch(() => {
-        if (active) setSessao({ id: null, papeis: [] })
+        if (active) setSessao({ id: null, nome: null, papeis: [] })
       })
     return () => {
       active = false
     }
-  }, [devUserId])
+  }, [userId])
 
   const canManage = sessao.papeis.includes('administrador')
   const secoes = SECOES.filter((item) => !item.soAdministrador || canManage)
@@ -65,9 +69,17 @@ export function App() {
       <header className="app-header">
         <p className="app-eyebrow">Universidade de Aveiro</p>
         <h1>ApontaUA</h1>
+        {autenticado && (
+          <div className="session-bar">
+            <span>{sessao.nome ?? autenticado.nome}</span>
+            <button type="button" className="button" onClick={() => void terminarSessao()}>
+              Sair
+            </button>
+          </div>
+        )}
       </header>
 
-      {import.meta.env.DEV && (
+      {!autenticado && import.meta.env.DEV && (
         <aside className="dev-panel" aria-label="Opções de desenvolvimento">
           <label htmlFor="dev-user">Utilizador simulado (só em desenvolvimento)</label>
           <select id="dev-user" value={devUserId} onChange={(event) => changeUser(event.target.value)}>
@@ -98,16 +110,16 @@ export function App() {
       </nav>
 
       {/* A key obriga a recarregar os dados quando muda o utilizador ou os seus papéis. */}
-      {secaoAtual === 'navegar' && <NavegacaoPage key={devUserId} />}
-      {secaoAtual === 'pesquisar' && <PesquisaPage key={devUserId} />}
-      {secaoAtual === 'cursos' && <CursosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
-      {secaoAtual === 'topicos' && <TopicosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
-      {secaoAtual === 'contribuicoes' && <ContribuicoesPage key={devUserId} />}
-      {secaoAtual === 'sugestoes' && <SugestoesRecebidasPage key={devUserId} />}
-      {secaoAtual === 'perfil' && <PerfilPage key={devUserId} />}
-      {secaoAtual === 'representantes' && <RepresentantesAdminPage key={devUserId} />}
-      {secaoAtual === 'auditoria' && <AuditoriaPage key={devUserId} />}
-      {secaoAtual === 'utilizadores' && <UtilizadoresAdminPage key={devUserId} utilizadorAtualId={sessao.id} />}
+      {secaoAtual === 'navegar' && <NavegacaoPage key={userId} />}
+      {secaoAtual === 'pesquisar' && <PesquisaPage key={userId} />}
+      {secaoAtual === 'cursos' && <CursosAdminPage key={`${userId}-${canManage}`} canManage={canManage} />}
+      {secaoAtual === 'topicos' && <TopicosAdminPage key={`${userId}-${canManage}`} canManage={canManage} />}
+      {secaoAtual === 'contribuicoes' && <ContribuicoesPage key={userId} />}
+      {secaoAtual === 'sugestoes' && <SugestoesRecebidasPage key={userId} />}
+      {secaoAtual === 'perfil' && <PerfilPage key={userId} />}
+      {secaoAtual === 'representantes' && <RepresentantesAdminPage key={userId} />}
+      {secaoAtual === 'auditoria' && <AuditoriaPage key={userId} />}
+      {secaoAtual === 'utilizadores' && <UtilizadoresAdminPage key={userId} utilizadorAtualId={sessao.id} />}
     </main>
   )
 }
