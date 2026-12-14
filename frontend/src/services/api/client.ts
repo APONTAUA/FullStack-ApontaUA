@@ -1,3 +1,4 @@
+import { AUTH_MODE, obterToken } from '../auth/keycloak'
 import { API_BASE_URL } from './baseUrl'
 
 export class ApiError extends Error {
@@ -11,7 +12,7 @@ export class ApiError extends Error {
 }
 
 /*
- * Utilizador provisório (US-009): enquanto não há autenticação (EPIC-01), o backend identifica o
+ * Utilizador provisório (US-009): com AUTH_MODE=dev (por defeito), o backend identifica o
  * utilizador pelo cabeçalho X-Dev-User-Id, apenas em development e test, e lê os papéis dele da
  * base de dados. Os utilizadores abaixo são criados com
  * `python -m backend.app.modules.utilizadores.seed dev`.
@@ -52,7 +53,8 @@ export async function apiRequest<T>(path: string, { method = 'GET', body }: Requ
   // Com FormData (ficheiros), é o browser que define o Content-Type multipart.
   const isMultipart = typeof FormData !== 'undefined' && body instanceof FormData
   if (body !== undefined && !isMultipart) headers['Content-Type'] = 'application/json'
-  if (import.meta.env.DEV) headers['X-Dev-User-Id'] = devUserId
+  if (AUTH_MODE === 'keycloak') headers.Authorization = `Bearer ${await obterToken()}`
+  else if (import.meta.env.DEV) headers['X-Dev-User-Id'] = devUserId
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,

@@ -46,3 +46,12 @@ O Keycloak corre no Docker Compose e é servido pelo nginx em http://localhost:8
   ```
 
 - O login testa-se no browser, com `AUTH_MODE=keycloak` (disponível a partir da US-075). O cliente `apontaua-frontend` só aceita Authorization Code com PKCE; o password grant está desativado (RFC 9700).
+
+### Ligar o login com Keycloak
+
+O interruptor `AUTH_MODE` no `.env` controla o backend e o frontend ao mesmo tempo:
+
+- `AUTH_MODE=dev` (por defeito): utilizador simulado, com o seletor «Utilizador simulado» e o cabeçalho `X-Dev-User-Id`.
+- `AUTH_MODE=keycloak`: login real no Keycloak; a API só aceita `Authorization: Bearer <token>`.
+
+Depois de mudar o valor, corre `docker compose up -d frontend api`.

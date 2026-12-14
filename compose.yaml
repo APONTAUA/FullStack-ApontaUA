@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
     environment:
       VITE_API_BASE_URL: /api/v1
+      VITE_AUTH_MODE: ${AUTH_MODE:-dev}
       VITE_HMR_CLIENT_PORT: ${WEB_PORT:-8080}
     expose:
       - "5173"
