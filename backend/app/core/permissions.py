@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import Settings, settings
@@ -97,7 +98,11 @@ async def _utilizador_do_token(session: AsyncSession, authorization: str | None)
         email = dados.get("email") or None
         session.add(Utilizador(id=utilizador_id, nome_visivel=nome, email=email))
         session.add(AtribuicaoPapel(utilizador_id=utilizador_id, papel=Papel.ESTUDANTE))
-        await session.commit()
+        try:
+            await session.commit()
+        except IntegrityError:
+            # Outro pedido com o mesmo "sub" criou a conta entretanto: usa-se essa.
+            await session.rollback()
         utilizador = await session.get(Utilizador, utilizador_id, populate_existing=True)
     return utilizador
 
