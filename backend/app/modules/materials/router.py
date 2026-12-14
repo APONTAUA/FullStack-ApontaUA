@@ -1,6 +1,6 @@
 import logging
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from minio.error import MinioException
@@ -286,6 +286,7 @@ async def pesquisar(
     categoria: CategoriaMaterial | None = None,
     ano_letivo: Annotated[str | None, Query(pattern=r"^\d{4}/\d{4}$")] = None,
     origem: OrigemMaterial | None = None,
+    ordenacao: Literal["data", "relevancia"] = "data",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[MaterialSearchRead]:
@@ -301,6 +302,7 @@ async def pesquisar(
         session, q, uc_id=uc_id, categoria=categoria,
         ano_letivo=ano_letivo,
         origem=origem,
+        ordenacao=ordenacao,
         limit=limit,
         offset=offset
     )

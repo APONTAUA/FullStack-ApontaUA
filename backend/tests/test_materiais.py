@@ -1501,3 +1501,84 @@ async def test_material_elearning_nao_pode_ser_editado_por_metadados(
     assert resumo["pode_editar_metadados"] is False
     # US-045 aplica-se a materiais publicados de outro autor, independentemente da origem.
     assert resumo["pode_sugerir"] is True
+
+
+# --- US-038 — Ordenação dos resultados ---
+
+
+async def test_pesquisa_ordena_por_data_e_relevancia(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    from datetime import UTC, datetime
+
+    titulo = await publicar(
+        client,
+        estrutura,
+        titulo="Algoritmos de sistemas",
+        descricao="Resumo da matéria",
+    )
+    descricao = await publicar(
+        client,
+        estrutura,
+        titulo="Introdução às redes",
+        descricao="Algoritmos de comunicação",
+    )
+
+    assert titulo.status_code == 201
+    assert descricao.status_code == 201
+
+    titulo_id = titulo.json()["id"]
+    descricao_id = descricao.json()["id"]
+
+    async with session_factory() as session:
+        material_titulo = await session.get(Material, uuid.UUID(titulo_id))
+        material_descricao = await session.get(Material, uuid.UUID(descricao_id))
+
+        assert material_titulo is not None
+        assert material_descricao is not None
+
+        material_titulo.publicado_em = datetime(2025, 1, 1, tzinfo=UTC)
+        material_descricao.publicado_em = datetime(2026, 1, 1, tzinfo=UTC)
+        await session.commit()
+
+    for ordenacao, esperados in (
+        ("data", [descricao_id, titulo_id]),
+        ("relevancia", [titulo_id, descricao_id]),
+    ):
+        resposta = await client.get(
+            f"{URL}/pesquisa",
+            params={"q": "algoritmos", "ordenacao": ordenacao},
+            headers=headers(),
+        )
+
+        assert resposta.status_code == 200, resposta.text
+        assert [item["id"] for item in resposta.json()] == esperados
+
+    resposta_padrao = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "algoritmos"},
+        headers=headers(),
+    )
+
+    assert resposta_padrao.status_code == 200
+    assert [item["id"] for item in resposta_padrao.json()] == [
+        descricao_id,
+        titulo_id,
+    ]
+
+
+@pytest.mark.parametrize("ordenacao", ["invalida", "avaliacao", ""])
+async def test_pesquisa_rejeita_ordenacao_invalida(
+    client: AsyncClient,
+    ordenacao: str,
+) -> None:
+    resposta = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "algoritmos", "ordenacao": ordenacao},
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 422

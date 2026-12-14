@@ -15,6 +15,7 @@ type Pesquisa = {
   categoria: string
   anoLetivo: string
   origem: string
+  ordenacao: 'data' | 'relevancia'
 }
 
 type Resultado = {
@@ -49,6 +50,7 @@ export function PesquisaPage() {
   const [categoria, setCategoria] = useState('')
   const [anoLetivo, setAnoLetivo] = useState('')
   const [origem, setOrigem] = useState('')
+  const [ordenacao, setOrdenacao] = useState<'data' | 'relevancia'>('data')
   const [anosLetivos, setAnosLetivos] = useState<AnoLetivo[]>([])
   const [anosLoading, setAnosLoading] = useState(true)
   const [anosErro, setAnosErro] = useState<string | null>(null)
@@ -112,6 +114,7 @@ export function PesquisaPage() {
       pesquisa.categoria || undefined,
       pesquisa.anoLetivo || undefined,
       pesquisa.origem || undefined,
+      pesquisa.ordenacao,
     )
       .then((materiais) => {
         if (ativo) setResultado({ chave, materiais })
@@ -154,12 +157,19 @@ export function PesquisaPage() {
     )
   }
 
+  function alterarOrdenacao(novaOrdenacao: 'data' | 'relevancia') {
+    setOrdenacao(novaOrdenacao)
+    setPesquisa((anterior) =>
+      anterior ? { ...anterior, ordenacao: novaOrdenacao } : null,
+    )
+  }
+
   function submeterPesquisa(evento: React.SubmitEvent<HTMLFormElement>) {
     evento.preventDefault()
     const q = termo.trim()
     if (!q) return
 
-    setPesquisa({ q, ucId, categoria, anoLetivo, origem })
+    setPesquisa({ q, ucId, categoria, anoLetivo, origem, ordenacao })
   }
 
   const chaveAtual = pesquisa ? JSON.stringify(pesquisa) : null
@@ -247,6 +257,20 @@ export function PesquisaPage() {
             <option value="">Todas as origens</option>
             <option value="comunidade">Comunidade</option>
             <option value="elearning">eLearning</option>
+          </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="pesquisa-ordenacao">Ordenar por</label>
+          <select
+            id="pesquisa-ordenacao"
+            value={ordenacao}
+            onChange={(evento) =>
+              alterarOrdenacao(evento.target.value as 'data' | 'relevancia')
+            }
+          >
+            <option value="data">Data de publicação (mais recentes)</option>
+            <option value="relevancia">Relevância</option>
           </select>
         </div>
 

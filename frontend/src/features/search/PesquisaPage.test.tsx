@@ -474,3 +474,68 @@ describe('PesquisaPage — US-037', () => {
     expect(consultas[1].searchParams.get('categoria')).toBe('exercicios')
   })
 })
+
+describe('PesquisaPage — US-038', () => {
+  it('combina os quatro filtros e altera a ordenação sem os perder', async () => {
+    render(<PesquisaPage />)
+
+    await screen.findByRole('option', { name: /Engenharia de Software/ })
+    await screen.findByRole('option', { name: '2026/2027' })
+
+    fireEvent.change(screen.getByLabelText('Unidade curricular (opcional)'), {
+      target: { value: 'uc2' },
+    })
+    fireEvent.change(screen.getByLabelText('Categoria (opcional)'), {
+      target: { value: 'exercicios' },
+    })
+    fireEvent.change(screen.getByLabelText('Ano letivo (opcional)'), {
+      target: { value: '2026/2027' },
+    })
+    fireEvent.change(screen.getByLabelText('Origem (opcional)'), {
+      target: { value: 'elearning' },
+    })
+
+    escreverPesquisa('algoritmos')
+
+    expect(await screen.findByText('Algoritmos e redes')).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(consultas).toHaveLength(1)
+    })
+
+    const primeira = consultas[0].searchParams
+    expect(primeira.get('uc_id')).toBe('uc2')
+    expect(primeira.get('categoria')).toBe('exercicios')
+    expect(primeira.get('ano_letivo')).toBe('2026/2027')
+    expect(primeira.get('origem')).toBe('elearning')
+    expect(primeira.get('ordenacao')).toBe('data')
+
+    fireEvent.change(screen.getByLabelText('Ordenar por'), {
+      target: { value: 'relevancia' },
+    })
+
+    await waitFor(() => {
+      expect(consultas).toHaveLength(2)
+    })
+
+    const segunda = consultas[1].searchParams
+    expect(segunda.get('ordenacao')).toBe('relevancia')
+    expect(segunda.get('uc_id')).toBe('uc2')
+    expect(segunda.get('categoria')).toBe('exercicios')
+    expect(segunda.get('ano_letivo')).toBe('2026/2027')
+    expect(segunda.get('origem')).toBe('elearning')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover origem' }))
+
+    await waitFor(() => {
+      expect(consultas).toHaveLength(3)
+    })
+
+    const terceira = consultas[2].searchParams
+    expect(terceira.has('origem')).toBe(false)
+    expect(terceira.get('uc_id')).toBe('uc2')
+    expect(terceira.get('categoria')).toBe('exercicios')
+    expect(terceira.get('ano_letivo')).toBe('2026/2027')
+    expect(terceira.get('ordenacao')).toBe('relevancia')
+  })
+})
