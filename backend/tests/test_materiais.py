@@ -1041,7 +1041,6 @@ async def test_pesquisa_com_uc_inexistente(
     assert resposta.json() == []
 
 
-
 # --- US-035 — Filtrar pesquisa por categoria ---
 
 
@@ -1145,6 +1144,94 @@ async def test_pesquisa_rejeita_categoria_invalida(client: AsyncClient) -> None:
     )
     assert resposta.status_code == 422
 
+
+# --- US-036 — Filtrar pesquisa por ano letivo ---
+
+
+async def test_pesquisa_filtrada_por_ano_letivo(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        session.add_all([
+            AnoLetivo(ano_inicio=2025, ano_fim=2026),
+            AnoLetivo(ano_inicio=2026, ano_fim=2027),
+        ])
+        await session.commit()
+
+    primeiro = await publicar(
+        client, estrutura,
+        titulo="Algoritmos 2025",
+        ano_letivo="2025/2026",
+    )
+    segundo = await publicar(
+        client, estrutura,
+        titulo="Algoritmos outra UC",
+        ano_letivo="2025/2026",
+        uc_id=str(estrutura["outra_uc"]),
+        topico_id=str(estrutura["topico_outra"]),
+    )
+    terceiro = await publicar(
+        client, estrutura,
+        titulo="Algoritmos 2026",
+        ano_letivo="2026/2027",
+    )
+    sem_ano = await publicar(
+        client, estrutura,
+        titulo="Algoritmos sem ano",
+    )
+
+    publicacoes = [primeiro, segundo, terceiro, sem_ano]
+    assert all(r.status_code == 201 for r in publicacoes)
+
+    url = f"{URL}/pesquisa"
+
+    async def pesquisar(**filtros):
+        resposta = await client.get(
+            url,
+            params={"q": "algoritmos", **filtros},
+            headers=headers(),
+        )
+        assert resposta.status_code == 200, resposta.text
+        return {item["id"] for item in resposta.json()}
+
+    assert await pesquisar(ano_letivo="2025/2026") == {
+        primeiro.json()["id"],
+        segundo.json()["id"],
+    }
+
+    assert await pesquisar(ano_letivo="2026/2027") == {
+        terceiro.json()["id"],
+    }
+
+    assert await pesquisar(
+        ano_letivo="2025/2026",
+        uc_id=str(estrutura["uc"]),
+    ) == {primeiro.json()["id"]}
+
+    assert await pesquisar(ano_letivo="2030/2031") == set()
+
+    assert await pesquisar() == {
+        resposta.json()["id"] for resposta in publicacoes
+    }
+
+
+@pytest.mark.parametrize(
+    "ano_letivo",
+    ["invalido", "2025-2026", "2025/2027"],
+)
+async def test_pesquisa_rejeita_ano_letivo_invalido(
+    client: AsyncClient,
+    ano_letivo: str,
+) -> None:
+    resposta = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "algoritmos", "ano_letivo": ano_letivo},
+        headers=headers(),
+    )
+    assert resposta.status_code == 422
 
 
 # --- US-037 — Filtrar pesquisa por origem do material ---
@@ -1414,3 +1501,84 @@ async def test_material_elearning_nao_pode_ser_editado_por_metadados(
     assert resumo["pode_editar_metadados"] is False
     # US-045 aplica-se a materiais publicados de outro autor, independentemente da origem.
     assert resumo["pode_sugerir"] is True
+
+
+# --- US-038 — Ordenação dos resultados ---
+
+
+async def test_pesquisa_ordena_por_data_e_relevancia(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    from datetime import UTC, datetime
+
+    titulo = await publicar(
+        client,
+        estrutura,
+        titulo="Algoritmos de sistemas",
+        descricao="Resumo da matéria",
+    )
+    descricao = await publicar(
+        client,
+        estrutura,
+        titulo="Introdução às redes",
+        descricao="Algoritmos de comunicação",
+    )
+
+    assert titulo.status_code == 201
+    assert descricao.status_code == 201
+
+    titulo_id = titulo.json()["id"]
+    descricao_id = descricao.json()["id"]
+
+    async with session_factory() as session:
+        material_titulo = await session.get(Material, uuid.UUID(titulo_id))
+        material_descricao = await session.get(Material, uuid.UUID(descricao_id))
+
+        assert material_titulo is not None
+        assert material_descricao is not None
+
+        material_titulo.publicado_em = datetime(2025, 1, 1, tzinfo=UTC)
+        material_descricao.publicado_em = datetime(2026, 1, 1, tzinfo=UTC)
+        await session.commit()
+
+    for ordenacao, esperados in (
+        ("data", [descricao_id, titulo_id]),
+        ("relevancia", [titulo_id, descricao_id]),
+    ):
+        resposta = await client.get(
+            f"{URL}/pesquisa",
+            params={"q": "algoritmos", "ordenacao": ordenacao},
+            headers=headers(),
+        )
+
+        assert resposta.status_code == 200, resposta.text
+        assert [item["id"] for item in resposta.json()] == esperados
+
+    resposta_padrao = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "algoritmos"},
+        headers=headers(),
+    )
+
+    assert resposta_padrao.status_code == 200
+    assert [item["id"] for item in resposta_padrao.json()] == [
+        descricao_id,
+        titulo_id,
+    ]
+
+
+@pytest.mark.parametrize("ordenacao", ["invalida", "avaliacao", ""])
+async def test_pesquisa_rejeita_ordenacao_invalida(
+    client: AsyncClient,
+    ordenacao: str,
+) -> None:
+    resposta = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "algoritmos", "ordenacao": ordenacao},
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 422

@@ -5,10 +5,10 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Literal, Protocol
 
 from fastapi import UploadFile
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
@@ -271,7 +271,9 @@ async def pesquisar_materiais(
     *,
     uc_id: uuid.UUID | None = None,
     categoria: CategoriaMaterial | None = None,
+    ano_letivo: str | None = None,
     origem: OrigemMaterial | None = None,
+    ordenacao: Literal["data", "relevancia"] = "data",
     limit: int = 20,
     offset: int = 0,
 ) -> list[tuple[Material, uuid.UUID]]:
@@ -282,12 +284,21 @@ async def pesquisar_materiais(
         return []
 
     condicoes = []
+    pontuacao_relevancia = 0
     for palavra in palavras:
         termo = palavra.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
         padrao = f"%{termo}%"
         condicoes.append(
             Material.titulo.ilike(padrao, escape="\\")
             | Material.descricao.ilike(padrao, escape="\\")
+        )
+        pontuacao_relevancia += case(
+            (Material.titulo.ilike(padrao, escape="\\"), 3),
+            else_=0,
+        )
+        pontuacao_relevancia += case(
+            (Material.descricao.ilike(padrao, escape="\\"), 1),
+            else_=0,
         )
 
     if uc_id is not None:
@@ -296,14 +307,25 @@ async def pesquisar_materiais(
     if categoria is not None:
         condicoes.append(Material.categoria == categoria)
 
+    if ano_letivo is not None:
+        try:
+            ano_letivo_id = await _obter_ano_letivo_id(session, ano_letivo)
+        except AnoLetivoNaoEncontrado:
+            return []
+        condicoes.append(Material.ano_letivo_id == ano_letivo_id)
+
     if origem is not None:
         condicoes.append(Material.origem == origem)
+
+    ordem = [Material.publicado_em.desc(), Material.id.desc()]
+    if ordenacao == "relevancia":
+        ordem.insert(0, pontuacao_relevancia.desc())
 
     consulta = (
         select(Material, Topico.uc_id)
         .join(Topico, Material.topico_id == Topico.id)
         .where(Material.estado == EstadoMaterial.PUBLICADO, *condicoes)
-        .order_by(Material.publicado_em.desc(), Material.id.desc())
+        .order_by(*ordem)
         .limit(limit)
         .offset(offset)
     )
