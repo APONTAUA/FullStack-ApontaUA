@@ -11,6 +11,13 @@ class Settings(BaseSettings):
 
     app_name: str = "ApontaUA API"
     app_env: Literal["development", "test", "staging", "production"] = "development"
+    # EPIC-10: "dev" usa o cabeçalho X-Dev-User-Id; "keycloak" exige um token do Keycloak.
+    auth_mode: Literal["dev", "keycloak"] = "dev"
+    keycloak_issuer: str = "http://localhost:8080/auth/realms/apontaua"
+    keycloak_jwks_url: str = (
+        "http://keycloak:8080/auth/realms/apontaua/protocol/openid-connect/certs"
+    )
+    keycloak_client_id: str = "apontaua-frontend"
     api_v1_prefix: str = "/api/v1"
     log_level: str = "INFO"
     postgres_db: str = "apontaua"
