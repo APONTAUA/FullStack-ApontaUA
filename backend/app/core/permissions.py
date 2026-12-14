@@ -94,7 +94,8 @@ async def _utilizador_do_token(session: AsyncSession, authorization: str | None)
     utilizador = await session.get(Utilizador, utilizador_id)
     if utilizador is None:
         nome = dados.get("name") or dados.get("preferred_username") or "Utilizador"
-        session.add(Utilizador(id=utilizador_id, nome_visivel=nome))
+        email = dados.get("email") or None
+        session.add(Utilizador(id=utilizador_id, nome_visivel=nome, email=email))
         session.add(AtribuicaoPapel(utilizador_id=utilizador_id, papel=Papel.ESTUDANTE))
         await session.commit()
         utilizador = await session.get(Utilizador, utilizador_id, populate_existing=True)

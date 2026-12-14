@@ -24,7 +24,9 @@ CHAVE = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OUTRA_CHAVE = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
-def emitir(sub, *, chave=CHAVE, iss=None, aud=None, expira_em=300, nome="Pessoa Teste") -> str:
+def emitir(
+    sub, *, chave=CHAVE, iss=None, aud=None, expira_em=300, nome="Pessoa Teste", email=None
+) -> str:
     agora = int(time.time())
     dados = {
         "sub": str(sub),
@@ -34,6 +36,8 @@ def emitir(sub, *, chave=CHAVE, iss=None, aud=None, expira_em=300, nome="Pessoa 
         "exp": agora + expira_em,
         "name": nome,
     }
+    if email is not None:
+        dados["email"] = email
     return jwt.encode(dados, chave, algorithm="RS256")
 
 
@@ -94,7 +98,7 @@ async def test_primeiro_login_cria_o_utilizador_como_estudante(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     novo = uuid.uuid4()
-    token = emitir(novo, nome="Nova Pessoa")
+    token = emitir(novo, nome="Nova Pessoa", email="nova.pessoa@ua.pt")
 
     for _ in range(2):
         response = await client.get(RECEBIDAS, headers=bearer(token))
@@ -109,6 +113,7 @@ async def test_primeiro_login_cria_o_utilizador_como_estudante(
         )
     assert utilizador is not None
     assert utilizador.nome_visivel == "Nova Pessoa"
+    assert utilizador.email == "nova.pessoa@ua.pt"
     assert papeis == [Papel.ESTUDANTE]
 
 
