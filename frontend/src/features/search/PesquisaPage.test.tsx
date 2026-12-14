@@ -256,7 +256,7 @@ describe('PesquisaPage — US-037', () => {
 
     expect(screen.getByRole('option', { name: 'Todas as origens' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Comunidade' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'eLearning' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Professores (eLearning)' })).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Origem (opcional)'), {
       target: { value: 'elearning' },
