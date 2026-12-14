@@ -122,8 +122,8 @@ services:
     image: quay.io/keycloak/keycloak:26.4
     command: ["start-dev", "--import-realm"]
     environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?Define KEYCLOAK_ADMIN no ficheiro de ambiente}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Define KEYCLOAK_ADMIN_PASSWORD no ficheiro de ambiente}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HTTP_RELATIVE_PATH: /auth
       KC_HOSTNAME: http://localhost:${WEB_PORT:-8080}/auth
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
