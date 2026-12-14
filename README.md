@@ -27,6 +27,15 @@ Para executar os componentes diretamente na máquina, consulte
 
 O Keycloak corre no Docker Compose e é servido pelo nginx em http://localhost:8080/auth.
 
+| Variável | O que é | Desenvolvimento | Produção |
+| --- | --- | --- | --- |
+| `AUTH_MODE` | Como a API identifica o utilizador | `dev` (por defeito; cabeçalho `X-Dev-User-Id`) | `keycloak` (obrigatório) |
+| `KEYCLOAK_ISSUER` | Emissor esperado nos tokens (`iss`) | `http://localhost:8080/auth/realms/apontaua` | `https://<domínio>/auth/realms/apontaua` |
+| `KEYCLOAK_JWKS_URL` | Onde a API obtém as chaves públicas do realm | `http://keycloak:8080/auth/realms/apontaua/protocol/openid-connect/certs` | O mesmo caminho, no endereço interno do Keycloak na rede do deployment |
+| `KEYCLOAK_CLIENT_ID` | Audiência esperada nos tokens (`aud`) | `apontaua-frontend` | `apontaua-frontend` |
+
+> **Produção:** é obrigatório definir `AUTH_MODE=keycloak`. O modo `dev` só é aceite com `APP_ENV=development` ou `test`; fora disso, todas as rotas protegidas respondem `401`.
+
 - Consola de administração: http://localhost:8080/auth/admin (credenciais `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` do `.env`).
 - O realm `apontaua` é importado no arranque a partir de `keycloak/realm-apontaua.json`. Depois de alterar esse ficheiro, corre `docker compose up -d --force-recreate keycloak`.
 - Utilizadores de teste (password `apontaua`, só para desenvolvimento): `ana` (administradora), `rui` (representante), `marta` (moderadora), `daniela` (docente), `eduardo` (estudante). Têm os mesmos ids que os utilizadores do seed `dev`.
