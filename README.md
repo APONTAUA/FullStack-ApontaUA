@@ -30,9 +30,10 @@ O Keycloak corre no Docker Compose e é servido pelo nginx em http://localhost:8
 - Consola de administração: http://localhost:8080/auth/admin (credenciais `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` do `.env`).
 - O realm `apontaua` é importado no arranque a partir de `keycloak/realm-apontaua.json`. Depois de alterar esse ficheiro, corre `docker compose up -d --force-recreate keycloak`.
 - Utilizadores de teste (password `apontaua`, só para desenvolvimento): `ana` (administradora), `rui` (representante), `marta` (moderadora), `daniela` (docente), `eduardo` (estudante). Têm os mesmos ids que os utilizadores do seed `dev`.
-- Para obter um token pelo terminal (só em desenvolvimento):
+- Para confirmar que o realm foi importado, este URL tem de responder com `200`:
 
   ```bash
-  curl -s -X POST http://localhost:8080/auth/realms/apontaua/protocol/openid-connect/token \
-    -d grant_type=password -d client_id=apontaua-frontend -d username=eduardo -d password=apontaua
+  curl -i http://localhost:8080/auth/realms/apontaua/.well-known/openid-configuration
   ```
+
+- O login testa-se no browser, com `AUTH_MODE=keycloak` (disponível a partir da US-075). O cliente `apontaua-frontend` só aceita Authorization Code com PKCE; o password grant está desativado (RFC 9700).
