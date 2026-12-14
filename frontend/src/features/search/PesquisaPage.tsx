@@ -7,7 +7,7 @@ import {
 import { ApiError } from '../../services/api/client'
 import { pesquisarMateriais, type MaterialPesquisa } from './api'
 
-type Pesquisa = { q: string; ucId: string; categoria: string }
+type Pesquisa = { q: string; ucId: string; categoria: string; origem: string }
 
 type Resultado = {
   chave: string
@@ -39,6 +39,7 @@ export function PesquisaPage() {
   const [termo, setTermo] = useState('')
   const [ucId, setUcId] = useState('')
   const [categoria, setCategoria] = useState('')
+  const [origem, setOrigem] = useState('')
   const [unidades, setUnidades] = useState<UnidadeCurricular[]>([])
   const [unidadesLoading, setUnidadesLoading] = useState(true)
   const [unidadesErro, setUnidadesErro] = useState<string | null>(null)
@@ -74,6 +75,7 @@ export function PesquisaPage() {
       pesquisa.q,
       pesquisa.ucId || undefined,
       pesquisa.categoria || undefined,
+      pesquisa.origem || undefined,
     )
       .then((materiais) => {
         if (ativo) setResultado({ chave, materiais })
@@ -102,12 +104,19 @@ export function PesquisaPage() {
     )
   }
 
+  function alterarOrigem(novaOrigem: string) {
+    setOrigem(novaOrigem)
+    setPesquisa((anterior) =>
+      anterior ? { ...anterior, origem: novaOrigem } : null,
+    )
+  }
+
   function submeterPesquisa(evento: React.SubmitEvent<HTMLFormElement>) {
     evento.preventDefault()
     const q = termo.trim()
     if (!q) return
 
-    setPesquisa({ q, ucId, categoria })
+    setPesquisa({ q, ucId, categoria, origem })
   }
 
   const chaveAtual = pesquisa ? JSON.stringify(pesquisa) : null
@@ -118,7 +127,7 @@ export function PesquisaPage() {
     <section className="card" aria-labelledby="pesquisa-titulo">
       <h2 id="pesquisa-titulo">Pesquisar materiais</h2>
       <p className="section-intro">
-        Pesquisa materiais académicos e filtra os resultados por unidade curricular e categoria.
+        Pesquisa materiais académicos e filtra os resultados por unidade curricular, categoria e origem.
       </p>
 
       <form onSubmit={submeterPesquisa}>
@@ -168,6 +177,19 @@ export function PesquisaPage() {
           </select>
         </div>
 
+        <div className="field">
+          <label htmlFor="pesquisa-origem">Origem (opcional)</label>
+          <select
+            id="pesquisa-origem"
+            value={origem}
+            onChange={(evento) => alterarOrigem(evento.target.value)}
+          >
+            <option value="">Todas as origens</option>
+            <option value="comunidade">Comunidade</option>
+            <option value="elearning">eLearning</option>
+          </select>
+        </div>
+
         {unidadesLoading && <p>A carregar unidades curriculares…</p>}
         {unidadesErro && (
           <p className="status status-error" role="alert">
@@ -192,6 +214,16 @@ export function PesquisaPage() {
             onClick={() => alterarCategoria('')}
           >
             Remover categoria
+          </button>
+        )}
+
+        {origem && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => alterarOrigem('')}
+          >
+            Remover origem
           </button>
         )}
 
