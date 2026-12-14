@@ -8,12 +8,14 @@ from backend.app.api.openapi import (
     ADMIN_RESPONSES,
     AUTH_RESPONSES,
     CONFLICT_RESPONSE,
+    GESTOR_ACADEMICO_RESPONSES,
     NOT_FOUND_RESPONSE,
     unprocessable_response,
 )
 from backend.app.core.database import get_db_session
 from backend.app.core.permissions import CurrentUser, Papel, require_roles
 from backend.app.modules.academic import service
+from backend.app.modules.academic.models import UnidadeCurricularPeriodo
 from backend.app.modules.academic.schemas import (
     AnoLetivoCreate,
     AnoLetivoRead,
@@ -31,6 +33,7 @@ from backend.app.modules.academic.schemas import (
     UnidadeCurricularRead,
     UnidadeCurricularUpdate,
 )
+from backend.app.modules.representantes.ambito import GestorAcademico, exigir_curso, exigir_uc
 
 router = APIRouter(prefix="/cursos", responses=AUTH_RESPONSES)
 unidades_router = APIRouter(prefix="/unidades-curriculares", responses=AUTH_RESPONSES)
@@ -39,7 +42,9 @@ semestres_router = APIRouter(prefix="/semestres", responses=AUTH_RESPONSES)
 
 
 Session = Annotated[AsyncSession, Depends(get_db_session)]
-# RN-035: só utilizadores com permissões adequadas gerem a estrutura académica.
+# RN-035: só utilizadores com permissões adequadas gerem a estrutura académica. Cursos, anos
+# letivos e semestres são só do administrador; as UCs também podem ser organizadas pelos
+# representantes, dentro do seu âmbito (US-012, RN-025).
 GestorEstrutura = Depends(require_roles(Papel.ADMINISTRADOR))
 
 NOT_FOUND = HTTPException(
@@ -223,19 +228,20 @@ async def obter_unidade(
     "",
     response_model=UnidadeCurricularRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[GestorEstrutura],
     summary="Cria uma unidade curricular",
     description=(
-        "Requer papel administrador. `curso_id` é obrigatório e deve identificar um curso "
-        "existente. "
+        "Requer papel administrador, ou representante do curso indicado. `curso_id` é "
+        "obrigatório e deve identificar um curso existente. "
         "Código e nome devem ser únicos/não vazios."
     ),
-    responses={**ADMIN_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
+    responses={**GESTOR_ACADEMICO_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
 )
 async def criar_unidade(
     dados: UnidadeCurricularCreate,
     session: Session,
+    utilizador: GestorAcademico,
 ) -> UnidadeCurricularRead:
+    await exigir_curso(session, utilizador, dados.curso_id)
     try:
         unidade = await service.criar_unidade_curricular(session, dados)
         return UnidadeCurricularRead.model_validate(unidade)
@@ -249,19 +255,23 @@ async def criar_unidade(
 @unidades_router.patch(
     "/{unidade_id}",
     response_model=UnidadeCurricularRead,
-    dependencies=[GestorEstrutura],
     summary="Atualiza uma unidade curricular",
     description=(
-        "Requer papel administrador. Pode alterar a associação através de `curso_id`; o campo não "
-        "pode ser definido como null."
+        "Requer papel administrador, ou representante da UC ou do seu curso. Pode alterar a "
+        "associação através de `curso_id` (o representante tem de responder também pelo curso "
+        "de destino); o campo não pode ser definido como null."
     ),
-    responses={**ADMIN_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
+    responses={**GESTOR_ACADEMICO_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
 )
 async def atualizar_unidade(
     unidade_id: uuid.UUID,
     dados: UnidadeCurricularUpdate,
     session: Session,
+    utilizador: GestorAcademico,
 ) -> UnidadeCurricularRead:
+    await exigir_uc(session, utilizador, unidade_id)
+    if dados.curso_id is not None:
+        await exigir_curso(session, utilizador, dados.curso_id)
     try:
         unidade = await service.atualizar_unidade_curricular(session, unidade_id, dados)
         return UnidadeCurricularRead.model_validate(unidade)
@@ -277,18 +287,19 @@ async def atualizar_unidade(
 @unidades_router.delete(
     "/{unidade_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[GestorEstrutura],
     summary="Remove uma unidade curricular sem associações",
     description=(
-        "Requer papel administrador. Devolve conflito se existirem tópicos ou períodos "
-        "associados."
+        "Requer papel administrador, ou representante da UC ou do seu curso. Devolve conflito "
+        "se existirem tópicos, períodos ou representantes associados."
     ),
-    responses={**ADMIN_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
+    responses={**GESTOR_ACADEMICO_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
 )
 async def remover_unidade(
     unidade_id: uuid.UUID,
     session: Session,
+    utilizador: GestorAcademico,
 ) -> Response:
+    await exigir_uc(session, utilizador, unidade_id)
     try:
         await service.remover_unidade_curricular(session, unidade_id)
     except service.UnidadeCurricularNaoEncontrada:
@@ -595,11 +606,13 @@ async def listar_unidades_semestre(
     "/{semestre_id}/unidades-curriculares",
     response_model=UnidadeCurricularPeriodoRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[GestorEstrutura],
     summary="Associa uma unidade curricular a um semestre",
-    description="Requer papel administrador. A associação não pode ser duplicada.",
+    description=(
+        "Requer papel administrador, ou representante da UC ou do seu curso. A associação não "
+        "pode ser duplicada."
+    ),
     responses={
-        **ADMIN_RESPONSES,
+        **GESTOR_ACADEMICO_RESPONSES,
         404: NOT_FOUND_RESPONSE,
         409: CONFLICT_RESPONSE,
         422: unprocessable_response(
@@ -612,6 +625,7 @@ async def associar_unidade_semestre(
     semestre_id: uuid.UUID,
     dados: UnidadeCurricularPeriodoCreate,
     session: Session,
+    utilizador: GestorAcademico,
 ) -> UnidadeCurricularPeriodoRead:
     """Cria uma associação entre UC e semestre."""
     if dados.semestre_id != semestre_id:
@@ -619,6 +633,7 @@ async def associar_unidade_semestre(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Semester ID does not match the URL.",
         )
+    await exigir_uc(session, utilizador, dados.unidade_curricular_id)
 
     try:
         associacao = await service.associar_unidade_periodo(
@@ -645,17 +660,21 @@ async def associar_unidade_semestre(
 @semestres_router.delete(
     "/associacoes/{associacao_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[GestorEstrutura],
     summary="Remove uma associação académica",
     description=(
-        "Requer papel administrador. A associação deixa de aparecer na navegação académica."
+        "Requer papel administrador, ou representante da UC ou do seu curso. A associação "
+        "deixa de aparecer na navegação académica."
     ),
-    responses={**ADMIN_RESPONSES, 404: NOT_FOUND_RESPONSE},
+    responses={**GESTOR_ACADEMICO_RESPONSES, 404: NOT_FOUND_RESPONSE},
 )
 async def remover_unidade_semestre(
     associacao_id: uuid.UUID,
     session: Session,
+    utilizador: GestorAcademico,
 ) -> Response:
+    associacao = await session.get(UnidadeCurricularPeriodo, associacao_id)
+    if associacao is not None:
+        await exigir_uc(session, utilizador, associacao.unidade_curricular_id)
     try:
         await service.remover_associacao_periodo(session, associacao_id)
     except service.AssociacaoPeriodoNaoEncontrada:
