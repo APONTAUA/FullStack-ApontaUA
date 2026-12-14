@@ -317,6 +317,43 @@ async def pesquisar(
 
 
 @router.get(
+    "/{material_id}/relacionados",
+    response_model=list[MaterialSearchRead],
+    dependencies=[Depends(require_roles(*Papel))],
+    summary="Lista materiais relacionados com um material",
+)
+async def listar_relacionados(
+    material_id: uuid.UUID,
+    session: Session,
+) -> list[MaterialSearchRead]:
+    try:
+        resultados = await service.listar_materiais_relacionados(
+            session, material_id
+        )
+    except service.MaterialNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Material not found.",
+        ) from None
+
+    return [
+        MaterialSearchRead(
+            id=material.id,
+            titulo=material.titulo,
+            descricao=material.descricao,
+            categoria=material.categoria,
+            origem=material.origem,
+            ano_letivo=material.ano_letivo,
+            uc_id=uc_id,
+            topico_id=material.topico_id,
+            autor_id=material.autor_id,
+            publicado_em=material.publicado_em,
+        )
+        for material, uc_id in resultados
+    ]
+
+
+@router.get(
     "/{material_id}",
     response_model=MaterialRead,
     dependencies=[Depends(require_roles(*Papel))],

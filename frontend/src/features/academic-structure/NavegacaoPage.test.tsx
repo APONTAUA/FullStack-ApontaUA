@@ -85,6 +85,35 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (url.endsWith('/cursos/c1/unidades-curriculares')) return json([IES, PEI])
   if (url.endsWith('/unidades-curriculares/uc1/topicos')) return json([REQUISITOS])
   if (url.endsWith('/materiais?topico_id=t1')) return json(materiais)
+  if (url.endsWith('/materiais/m1/relacionados')) {
+    return json([{
+      id: 'm2',
+      titulo: 'Exercícios relacionados',
+      descricao: 'Exercícios complementares',
+      categoria: 'exercicios',
+      ano_letivo: '2026/2027',
+      uc_id: 'uc1',
+      topico_id: 't2',
+      publicado_em: MATERIAL.publicado_em,
+    }])
+  }
+
+  if (url.endsWith('/materiais/m2/relacionados')) return json([])
+
+  if (url.endsWith('/materiais/m2')) {
+    return json({
+      ...MATERIAL,
+      id: 'm2',
+      titulo: 'Exercícios relacionados',
+      categoria: 'exercicios',
+      topico_id: 't2',
+    })
+  }
+
+  if (url.endsWith('/materiais/m1') && init?.method !== 'PATCH') {
+    return json(MATERIAL)
+  }
+
   if (url.endsWith('/materiais/m1')) {
     if (init?.method === 'PATCH') {
       const updated = JSON.parse(String(init.body)) as Partial<MaterialResumo>
@@ -315,4 +344,56 @@ describe('NavegacaoPage', () => {
     render(<NavegacaoPage />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível contactar o servidor.')
   })
+
+  it('abre materiais relacionados a partir da navegação', async () => {
+    await abrirCurso()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Requisitos/ }),
+    )
+
+    await screen.findByText('Resumo de requisitos')
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ver relacionados' }),
+    )
+
+    const secao = screen.getByRole('region', {
+      name: 'Materiais relacionados',
+    })
+
+    expect(
+      await within(secao).findByRole('heading', {
+        name: 'Detalhes: Resumo de requisitos',
+      }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      await within(secao).findByRole('button', {
+        name: /Exercícios relacionados/,
+      }),
+    )
+
+    expect(
+      await within(secao).findByRole('heading', {
+        name: 'Detalhes: Exercícios relacionados',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      pedidos.some((url) => url.endsWith('/materiais/m2')),
+    ).toBe(true)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ocultar relacionados' }),
+    )
+
+    expect(
+      screen.queryByRole('region', { name: 'Materiais relacionados' }),
+    ).not.toBeInTheDocument()
+  })
+
 })
