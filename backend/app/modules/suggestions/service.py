@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import UploadFile
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.materials.formats import nome_seguro, tipo_do_ficheiro
@@ -42,6 +42,10 @@ class NaoEAutorDoMaterial(Exception):
 
 
 class SugestaoJaDecidida(Exception):
+    pass
+
+
+class MaterialFechadoADecisoes(Exception):
     pass
 
 
@@ -167,12 +171,17 @@ async def decidir_sugestao(
     material = await session.get(Material, sugestao.material_id)
     if material is None or material.autor_id != autor_id:
         raise NaoEAutorDoMaterial
-    # RN-086: uma sugestão decidida fica como está.
-    if sugestao.estado != EstadoSugestao.PENDENTE:
-        raise SugestaoJaDecidida
+    if material.estado != EstadoMaterial.PUBLICADO:
+        raise MaterialFechadoADecisoes
 
-    sugestao.estado = decisao
-    sugestao.decidida_em = datetime.now(UTC)
+    # RN-086: a condição vai na própria escrita, para duas decisões em simultâneo não passarem.
+    resultado = await session.execute(
+        update(Sugestao)
+        .where(Sugestao.id == sugestao_id, Sugestao.estado == EstadoSugestao.PENDENTE)
+        .values(estado=decisao, decidida_em=datetime.now(UTC))
+    )
+    if resultado.rowcount == 0:
+        raise SugestaoJaDecidida
     await session.commit()
     await session.refresh(sugestao)
 

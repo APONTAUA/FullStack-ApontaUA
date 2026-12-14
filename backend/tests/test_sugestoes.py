@@ -333,6 +333,28 @@ async def test_sugestao_ja_decidida_devolve_409(client: AsyncClient, material) -
     assert response.status_code == 409
 
 
+async def test_material_removido_nao_aceita_decisoes(
+    client: AsyncClient, material, session_factory
+) -> None:
+    sugestao_id = await criar_sugestao(client, material)
+    async with session_factory() as session:
+        guardado = await session.get(Material, material)
+        guardado.estado = EstadoMaterial.REMOVIDO
+        await session.commit()
+
+    response = await client.patch(
+        decisao_url(sugestao_id), json={"decisao": "aceite"}, headers=headers(AUTOR)
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "This material no longer accepts decisions on suggestions."
+    # Continua pendente e na lista, por causa do histórico.
+    recebidas = await client.get(RECEBIDAS, headers=headers(AUTOR))
+    assert [(item["id"], item["estado"], item["decidida_em"]) for item in recebidas.json()] == [
+        (sugestao_id, "pendente", None)
+    ]
+
+
 async def test_sugestao_inexistente_devolve_404(client: AsyncClient) -> None:
     response = await client.patch(
         decisao_url(str(uuid.uuid4())), json={"decisao": "aceite"}, headers=headers(AUTOR)

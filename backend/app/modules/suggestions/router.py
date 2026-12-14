@@ -62,6 +62,10 @@ ERROS_DECISAO = {
         status.HTTP_409_CONFLICT,
         "This suggestion has already been decided.",
     ),
+    service.MaterialFechadoADecisoes: (
+        status.HTTP_409_CONFLICT,
+        "This material no longer accepts decisions on suggestions.",
+    ),
 }
 
 

@@ -93,6 +93,18 @@ describe('SugestoesRecebidasPage', () => {
     expect(await screen.findByText('Esta sugestão já foi decidida.')).toBeInTheDocument()
   })
 
+  it('mostra o erro quando o material já não aceita decisões', async () => {
+    fetchMock
+      .mockResolvedValueOnce(resposta(200, [SUGESTAO]))
+      .mockResolvedValueOnce(resposta(409, { detail: 'This material no longer accepts decisions on suggestions.' }))
+    render(<SugestoesRecebidasPage />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Aceitar a sugestão Corrigir a definição' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar aceitação' }))
+
+    expect(await screen.findByText('Este material já não aceita decisões sobre sugestões.')).toBeInTheDocument()
+  })
+
   it('filtra pelo estado', async () => {
     fetchMock.mockImplementation(async () => resposta(200, []))
     render(<SugestoesRecebidasPage />)

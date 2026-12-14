@@ -16,7 +16,11 @@ function describeError(error: unknown): string {
     if (error.status === 401) return 'Tens de iniciar sessão.'
     if (error.status === 403) return 'Só o autor do material pode decidir esta sugestão.'
     if (error.status === 404) return 'Esta sugestão já não existe.'
-    if (error.status === 409) return 'Esta sugestão já foi decidida.'
+    if (error.status === 409) {
+      return error.message === 'This material no longer accepts decisions on suggestions.'
+        ? 'Este material já não aceita decisões sobre sugestões.'
+        : 'Esta sugestão já foi decidida.'
+    }
   }
   return 'Não foi possível contactar o servidor. Tenta novamente.'
 }
