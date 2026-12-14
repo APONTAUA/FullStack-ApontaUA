@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../services/api/client'
 import { EtiquetaOrigem, type Origem } from '../../shared/Origem'
 import { BotaoDescarregar } from '../materiais/BotaoDescarregar'
+import { MateriaisRelacionados } from '../materiais/MateriaisRelacionados'
 import { PublicarMaterialForm } from '../materiais/PublicarMaterialForm'
 import {
   listAnosLetivos,
@@ -127,6 +128,7 @@ export function NavegacaoPage({ inicial, origem, titulo = 'Navegar', descricao }
   const [uc, setUc] = useState<UnidadeCurricular | null>(inicial?.uc ?? null)
   const [topico, setTopico] = useState<Topico | null>(null)
   const [materialEmEdicao, setMaterialEmEdicao] = useState<MaterialResumo | null>(null)
+  const [materialSelecionadoId, setMaterialSelecionadoId] = useState<string | null>(null)
   const [refreshMateriais, setRefreshMateriais] = useState(0)
 
   const cursos = useCarregar<Curso>('cursos', listCursos)
@@ -177,6 +179,7 @@ export function NavegacaoPage({ inicial, origem, titulo = 'Navegar', descricao }
   function irParaTopico(next: Topico) {
     setTopico(next)
     setMaterialEmEdicao(null)
+    setMaterialSelecionadoId(null)
     focusLater('navegacao-titulo-nivel')
   }
 
@@ -370,6 +373,20 @@ export function NavegacaoPage({ inicial, origem, titulo = 'Navegar', descricao }
                       titulo={material.titulo}
                       nomeFicheiro={material.versao_atual.ficheiro.nome_original}
                     />
+                    <button
+                      type="button"
+                      className="button-link"
+                      aria-expanded={materialSelecionadoId === material.id}
+                      onClick={() =>
+                        setMaterialSelecionadoId((atual) =>
+                          atual === material.id ? null : material.id,
+                        )
+                      }
+                    >
+                      {materialSelecionadoId === material.id
+                        ? 'Ocultar relacionados'
+                        : 'Ver relacionados'}
+                    </button>
                     {material.pode_editar_metadados && (
                       <button
                         type="button"
@@ -392,6 +409,12 @@ export function NavegacaoPage({ inicial, origem, titulo = 'Navegar', descricao }
                       </>
                     )}
                   </div>
+                  {materialSelecionadoId === material.id && (
+                    <MateriaisRelacionados
+                      key={material.id}
+                      materialId={material.id}
+                    />
+                  )}
                 </li>
               ))}
             </ul>

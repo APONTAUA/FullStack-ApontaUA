@@ -69,6 +69,15 @@ ADMIN_RESPONSES = {
     ),
 }
 
+# US-012: administradores, ou representantes dentro do seu âmbito.
+GESTOR_ACADEMICO_RESPONSES = {
+    **AUTH_RESPONSES,
+    403: error_response(
+        "O utilizador não é administrador nem representante desta UC ou do seu curso.",
+        "This course unit is outside your scope as a course representative.",
+    ),
+}
+
 NOT_FOUND_RESPONSE = error_response(
     "O recurso indicado não existe.", "The requested resource was not found."
 )

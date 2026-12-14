@@ -34,8 +34,10 @@ app = FastAPI(
             "name": "academic",
             "description": (
                 "Estrutura académica: cursos, unidades curriculares, anos letivos, semestres e "
-                "tópicos. As operações de leitura requerem utilizador autenticado; as alterações "
-                "requerem o papel administrador."
+                "tópicos. As operações de leitura requerem utilizador autenticado. Cursos, anos "
+                "letivos e semestres só são alterados pelo administrador; unidades curriculares, "
+                "tópicos e associações também podem ser alterados por representantes dentro do "
+                "seu âmbito."
             ),
         },
         {

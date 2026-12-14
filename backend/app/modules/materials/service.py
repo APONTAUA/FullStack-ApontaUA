@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from fastapi import UploadFile
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
@@ -332,6 +332,38 @@ async def obter_material(session: AsyncSession, material_id: uuid.UUID) -> Publi
         ficheiro=ficheiro,
         uc_id=topico.uc_id,
     )
+
+
+async def listar_materiais_relacionados(
+    session: AsyncSession,
+    material_id: uuid.UUID,
+    *,
+    limit: int = 10,
+) -> list[tuple[Material, uuid.UUID]]:
+    """Identifica materiais relacionados da mesma UC (US-039)."""
+    principal = await obter_material(session, material_id)
+
+    consulta = (
+        select(Material, Topico.uc_id)
+        .join(Topico, Material.topico_id == Topico.id)
+        .where(
+            Topico.uc_id == principal.uc_id,
+            Material.estado == EstadoMaterial.PUBLICADO,
+            Material.id != material_id,
+        )
+        .order_by(
+            case(
+                (Material.categoria == principal.material.categoria, 0),
+                else_=1,
+            ),
+            Material.publicado_em.desc(),
+            Material.id.desc(),
+        )
+        .limit(limit)
+    )
+
+    resultado = await session.execute(consulta)
+    return [(material, uc_id) for material, uc_id in resultado.all()]
 
 
 async def atualizar_metadados(

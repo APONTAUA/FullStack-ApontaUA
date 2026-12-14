@@ -29,6 +29,34 @@ describe('App', () => {
     await screen.findAllByRole('heading')
   })
 
+  it('o link «Saltar para o conteúdo» não muda de página', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200 })))
+    window.history.replaceState(null, '', '/#/comunidade')
+
+    render(<App />)
+    expect(screen.getByRole('link', { name: 'Saltar para o conteúdo' })).toHaveAttribute('href', '#conteudo')
+
+    act(() => {
+      window.history.pushState(null, '', '/#conteudo')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    const menu = screen.getByRole('navigation', { name: 'Secções' })
+    expect(within(menu).getByRole('button', { name: 'Comunidade' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'conteudo')
+    await screen.findAllByRole('heading')
+  })
+
+  it('abre a página Perfil a partir do menu', async () => {
+    // Os pedidos ficam pendentes: aqui só interessa a navegação, não os dados do perfil.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Perfil' }))
+
+    expect(window.location.hash).toBe('#/perfil')
+    expect(screen.getByRole('button', { name: 'Perfil' })).toHaveAttribute('aria-current', 'page')
+  })
+
   it('a página inicial explica onde ficam os materiais dos professores e os da comunidade', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200 })))
 

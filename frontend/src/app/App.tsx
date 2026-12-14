@@ -7,6 +7,7 @@ import { CadeirasCarrossel } from '../features/home/CadeirasCarrossel'
 import { InicioPage, type Area } from '../features/home/InicioPage'
 import { TopicosAdminPage } from '../features/academic-structure/TopicosAdminPage'
 import { ContribuicoesPage } from '../features/contributions/ContribuicoesPage'
+import { PerfilPage } from '../features/perfil/PerfilPage'
 import { PesquisaPage } from '../features/search/PesquisaPage'
 import { SugestoesRecebidasPage } from '../features/suggestions/SugestoesRecebidasPage'
 import { getUtilizadorAtual, type Papel } from '../features/utilizadores/api'
@@ -15,7 +16,7 @@ import { UtilizadoresAdminPage } from '../features/utilizadores/UtilizadoresAdmi
 import { DEV_USERS, getDevUserId, setDevUserId } from '../services/api/client'
 import type { Origem } from '../shared/Origem'
 
-type Secao = 'inicio' | 'professores' | 'comunidade' | 'pesquisar' | 'cursos' | 'topicos' | 'utilizadores' | 'contribuicoes' | 'sugestoes' | 'auditoria' | 'representantes'
+type Secao = 'inicio' | 'professores' | 'comunidade' | 'pesquisar' | 'cursos' | 'topicos' | 'utilizadores' | 'contribuicoes' | 'sugestoes' | 'auditoria' | 'representantes' | 'perfil'
 
 type Sessao = { id: string | null; papeis: Papel[] }
 
@@ -27,6 +28,7 @@ const SECOES: { id: Secao; label: string; gestao?: boolean; soAdministrador?: bo
   { id: 'pesquisar', label: 'Pesquisar' },
   { id: 'contribuicoes', label: 'Contribuições' },
   { id: 'sugestoes', label: 'Sugestões' },
+  { id: 'perfil', label: 'Perfil' },
   { id: 'cursos', label: 'Cursos', gestao: true },
   { id: 'topicos', label: 'Tópicos', gestao: true },
   { id: 'utilizadores', label: 'Utilizadores', gestao: true, soAdministrador: true },
@@ -82,7 +84,13 @@ export function App() {
   // Cada página tem o seu endereço (#/professores, #/comunidade, …): dá para partilhar o link
   // e o botão «voltar» do browser funciona.
   useEffect(() => {
-    const aoMudar = () => setSecaoEstado(secaoDoEndereco())
+    // Fragmentos que não são rotas (p.ex. #conteudo, do «Saltar para o conteúdo») são âncoras
+    // dentro da página atual e não podem mudar de secção.
+    const aoMudar = () => {
+      const hash = window.location.hash
+      const id = hash.replace(/^#\/?/, '')
+      if (hash === '' || hash.startsWith('#/') || SECOES.some((item) => item.id === id)) setSecaoEstado(secaoDoEndereco())
+    }
     window.addEventListener('hashchange', aoMudar)
     return () => window.removeEventListener('hashchange', aoMudar)
   }, [])
@@ -176,7 +184,7 @@ export function App() {
         </div>
       </header>
 
-      <main id="conteudo" className="app-shell">
+      <main id="conteudo" className="app-shell" tabIndex={-1}>
         {import.meta.env.DEV && (
           <aside className="dev-panel" aria-label="Opções de desenvolvimento">
             <label htmlFor="dev-user">Utilizador simulado (só em desenvolvimento)</label>
@@ -213,6 +221,7 @@ export function App() {
         {secaoAtual === 'topicos' && <TopicosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
         {secaoAtual === 'contribuicoes' && <ContribuicoesPage key={devUserId} />}
         {secaoAtual === 'sugestoes' && <SugestoesRecebidasPage key={devUserId} />}
+        {secaoAtual === 'perfil' && <PerfilPage key={devUserId} />}
         {secaoAtual === 'representantes' && <RepresentantesAdminPage key={devUserId} />}
         {secaoAtual === 'auditoria' && <AuditoriaPage key={devUserId} />}
         {secaoAtual === 'utilizadores' && <UtilizadoresAdminPage key={devUserId} utilizadorAtualId={sessao.id} />}

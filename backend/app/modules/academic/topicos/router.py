@@ -5,14 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.openapi import (
-    ADMIN_RESPONSES,
     AUTH_RESPONSES,
     CONFLICT_RESPONSE,
+    GESTOR_ACADEMICO_RESPONSES,
     NOT_FOUND_RESPONSE,
     unprocessable_response,
 )
 from backend.app.core.database import get_db_session
-from backend.app.core.permissions import CurrentUser, Papel, require_roles
+from backend.app.core.permissions import CurrentUser
 from backend.app.modules.academic.topicos import service
 from backend.app.modules.academic.topicos.schemas import (
     TopicoCreate,
@@ -20,12 +20,13 @@ from backend.app.modules.academic.topicos.schemas import (
     TopicoRead,
     TopicoUpdate,
 )
+from backend.app.modules.representantes.ambito import GestorAcademico, exigir_topico, exigir_uc
 
 router = APIRouter(responses=AUTH_RESPONSES)
 
 Session = Annotated[AsyncSession, Depends(get_db_session)]
-# Critério 8 e RN-035: só utilizadores com permissões adequadas gerem a estrutura académica.
-GestorEstrutura = Depends(require_roles(Papel.ADMINISTRADOR))
+# Critério 8 e RN-035: gerem os tópicos os administradores e, dentro do seu âmbito, os
+# representantes da UC ou do curso a que ela pertence (US-012).
 
 UC_NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course unit not found.")
 TOPIC_NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Topic not found.")
@@ -56,12 +57,17 @@ async def listar(uc_id: uuid.UUID, session: Session, _: CurrentUser) -> list[Top
     "/unidades-curriculares/{uc_id}/topicos",
     response_model=TopicoRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[GestorEstrutura],
     summary="Cria um tópico numa unidade curricular",
-    description="Requer papel administrador. O nome é único dentro da unidade curricular.",
-    responses={**ADMIN_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
+    description=(
+        "Requer papel administrador, ou representante da UC ou do seu curso. O nome é único "
+        "dentro da unidade curricular."
+    ),
+    responses={**GESTOR_ACADEMICO_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
 )
-async def criar(uc_id: uuid.UUID, dados: TopicoCreate, session: Session) -> TopicoRead:
+async def criar(
+    uc_id: uuid.UUID, dados: TopicoCreate, session: Session, utilizador: GestorAcademico
+) -> TopicoRead:
+    await exigir_uc(session, utilizador, uc_id)
     try:
         return TopicoRead.model_validate(await service.criar_topico(session, uc_id, dados))
     except service.UnidadeCurricularNaoEncontrada:
@@ -73,14 +79,13 @@ async def criar(uc_id: uuid.UUID, dados: TopicoCreate, session: Session) -> Topi
 @router.put(
     "/unidades-curriculares/{uc_id}/topicos/ordem",
     response_model=list[TopicoRead],
-    dependencies=[GestorEstrutura],
     summary="Reordena os tópicos de uma unidade curricular",
     description=(
-        "Requer papel administrador. A lista tem de conter todos os tópicos da UC exatamente "
-        "uma vez."
+        "Requer papel administrador, ou representante da UC ou do seu curso. A lista tem de "
+        "conter todos os tópicos da UC exatamente uma vez."
     ),
     responses={
-        **ADMIN_RESPONSES,
+        **GESTOR_ACADEMICO_RESPONSES,
         404: NOT_FOUND_RESPONSE,
         422: unprocessable_response(
             "A lista tem de conter todos os tópicos da UC exatamente uma vez.",
@@ -88,7 +93,10 @@ async def criar(uc_id: uuid.UUID, dados: TopicoCreate, session: Session) -> Topi
         ),
     },
 )
-async def reordenar(uc_id: uuid.UUID, dados: TopicoOrdem, session: Session) -> list[TopicoRead]:
+async def reordenar(
+    uc_id: uuid.UUID, dados: TopicoOrdem, session: Session, utilizador: GestorAcademico
+) -> list[TopicoRead]:
+    await exigir_uc(session, utilizador, uc_id)
     try:
         topicos = await service.reordenar_topicos(session, uc_id, dados.topico_ids)
     except service.UnidadeCurricularNaoEncontrada:
@@ -117,12 +125,17 @@ async def obter(topico_id: uuid.UUID, session: Session, _: CurrentUser) -> Topic
 @router.patch(
     "/topicos/{topico_id}",
     response_model=TopicoRead,
-    dependencies=[GestorEstrutura],
     summary="Atualiza um tópico",
-    description="Requer papel administrador. A unidade curricular do tópico não pode ser alterada.",
-    responses={**ADMIN_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
+    description=(
+        "Requer papel administrador, ou representante da UC do tópico ou do seu curso. A "
+        "unidade curricular do tópico não pode ser alterada."
+    ),
+    responses={**GESTOR_ACADEMICO_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
 )
-async def atualizar(topico_id: uuid.UUID, dados: TopicoUpdate, session: Session) -> TopicoRead:
+async def atualizar(
+    topico_id: uuid.UUID, dados: TopicoUpdate, session: Session, utilizador: GestorAcademico
+) -> TopicoRead:
+    await exigir_topico(session, utilizador, topico_id)
     try:
         return TopicoRead.model_validate(await service.atualizar_topico(session, topico_id, dados))
     except service.TopicoNaoEncontrado:
@@ -134,14 +147,15 @@ async def atualizar(topico_id: uuid.UUID, dados: TopicoUpdate, session: Session)
 @router.delete(
     "/topicos/{topico_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[GestorEstrutura],
     summary="Remove um tópico sem notas de estudo",
     description=(
-        "Requer papel administrador. Tópicos com materiais associados não podem ser removidos."
+        "Requer papel administrador, ou representante da UC do tópico ou do seu curso. Tópicos "
+        "com materiais associados não podem ser removidos."
     ),
-    responses={**ADMIN_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
+    responses={**GESTOR_ACADEMICO_RESPONSES, 404: NOT_FOUND_RESPONSE, 409: CONFLICT_RESPONSE},
 )
-async def remover(topico_id: uuid.UUID, session: Session) -> Response:
+async def remover(topico_id: uuid.UUID, session: Session, utilizador: GestorAcademico) -> Response:
+    await exigir_topico(session, utilizador, topico_id)
     try:
         await service.remover_topico(session, topico_id)
     except service.TopicoNaoEncontrado:
