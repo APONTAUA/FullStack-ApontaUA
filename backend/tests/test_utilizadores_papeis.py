@@ -1,5 +1,9 @@
 """Testes da US-008 (atribuição de papéis) e da US-009 (aplicação das permissões)."""
 
+import os
+import subprocess
+import sys
+import textwrap
 import uuid
 
 import pytest
@@ -231,3 +235,37 @@ async def test_seed_cria_primeiro_administrador(
 
     response = await client.get(URL, headers={"X-Dev-User-Id": str(admin.id)})
     assert response.status_code == 200
+
+
+def test_seed_cli_regista_modelos_num_processo_isolado() -> None:
+    # Regressão: num processo novo só o módulo do seed está importado. Sem registar Curso, a FK
+    # utilizador.curso_id falhava com NoReferencedTableError antes de criar os utilizadores.
+    script = textwrap.dedent(
+        """
+        import argparse
+        import asyncio
+
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+        from sqlalchemy.pool import StaticPool
+
+        from backend.app.core import database
+        from backend.app.modules.utilizadores import seed
+        from backend.app.core.db_base import Base
+
+        async def correr():
+            engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+            database.SessionFactory = async_sessionmaker(engine, expire_on_commit=False)
+            await seed._main(argparse.Namespace(comando="dev"))
+            await engine.dispose()
+
+        asyncio.run(correr())
+        """
+    )
+    env = {**os.environ, "APP_ENV": "test", "DB_PASSWORD": "test-only"}
+    resultado = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, env=env, check=False
+    )
+    assert resultado.returncode == 0, resultado.stderr
+    assert f"Utilizadores simulados criados: {len(Papel)}" in resultado.stdout
