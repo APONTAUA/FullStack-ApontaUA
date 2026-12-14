@@ -94,4 +94,46 @@ describe('PerfilPage', () => {
     render(<PerfilPage />)
     expect(await screen.findByLabelText(/Anos de experiência/)).toBeInTheDocument()
   })
+
+  it('mostra o perfil mesmo que a lista de cursos falhe e desativa o seletor', async () => {
+    perfil = { ...ESTUDANTE, curso: { id: 'lei', codigo: 'LEI', nome: 'Engenharia Informática' } }
+    fetchMock.mockImplementationOnce(async (input, init = {}) => {
+      pedidos.push({ url: String(input), init })
+      return json(perfil)
+    })
+    fetchMock.mockImplementationOnce(async (input, init = {}) => {
+      pedidos.push({ url: String(input), init })
+      return json({ detail: 'erro' }, 500)
+    })
+    render(<PerfilPage />)
+
+    expect(await screen.findByLabelText('Nome visível')).toHaveValue('Rita Rocha')
+    const curso = await screen.findByLabelText('Curso (opcional)')
+    expect(curso).toBeDisabled()
+    expect(curso).toHaveValue('lei')
+    expect(screen.getByText(/Não foi possível carregar a lista de cursos/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('explica a recusa quando o papel docente foi retirado antes de guardar', async () => {
+    perfil = { ...ESTUDANTE, papeis: ['docente'], pode_indicar_experiencia_docente: true }
+    render(<PerfilPage />)
+    fireEvent.change(await screen.findByLabelText(/Anos de experiência/), { target: { value: '5' } })
+    fetchMock.mockImplementationOnce(async () =>
+      json({ detail: 'Only users with the lecturer role can declare teaching experience.' }, 422),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }))
+
+    expect(await screen.findByText(/Já não tens o papel docente/)).toBeInTheDocument()
+    expect(screen.queryByText(/curso escolhido/)).not.toBeInTheDocument()
+  })
+
+  it('indica quando o curso escolhido já não existe', async () => {
+    render(<PerfilPage />)
+    fireEvent.change(await screen.findByLabelText('Curso (opcional)'), { target: { value: 'lei' } })
+    fetchMock.mockImplementationOnce(async () => json({ detail: 'Degree programme not found.' }, 422))
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }))
+
+    expect(await screen.findByText(/O curso escolhido já não existe/)).toBeInTheDocument()
+  })
 })

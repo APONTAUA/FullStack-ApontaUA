@@ -17,10 +17,18 @@ import {
 type Erros = { nome?: string; anos?: string }
 type Status = { tone: 'success' | 'error'; text: string } | null
 
+// Erros 422 conhecidos do PATCH /utilizadores/me/perfil, pelo detalhe que o backend devolve.
+const ERROS_422: Record<string, string> = {
+  'Degree programme not found.': 'O curso escolhido já não existe. Escolhe outro ou atualiza a página.',
+  'Only users with the lecturer role can declare teaching experience.':
+    'Já não tens o papel docente, por isso não podes indicar experiência docente. Atualiza a página.',
+}
+
 function describeError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Tens de iniciar sessão para ver o teu perfil.'
-    if (error.status === 422) return 'Verifica os dados: o curso escolhido pode já não existir.'
+    if (error.status === 422)
+      return ERROS_422[error.message] ?? 'Os dados não foram aceites. Verifica os campos e tenta novamente.'
   }
   return 'Não foi possível contactar o servidor. Tenta novamente.'
 }
@@ -41,6 +49,7 @@ export function PerfilPage() {
   const id = useId()
   const [perfil, setPerfil] = useState<Perfil | null>(null)
   const [cursos, setCursos] = useState<Curso[]>([])
+  const [cursosIndisponiveis, setCursosIndisponiveis] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [nome, setNome] = useState('')
   const [cursoId, setCursoId] = useState('')
@@ -58,14 +67,20 @@ export function PerfilPage() {
 
   useEffect(() => {
     let active = true
-    Promise.all([getPerfil(), listCursos()])
-      .then(([dados, lista]) => {
-        if (!active) return
-        preencher(dados)
-        setCursos(lista)
+    // A lista de cursos só serve o seletor: se falhar, o perfil continua a ser apresentado.
+    getPerfil()
+      .then((dados) => {
+        if (active) preencher(dados)
       })
       .catch((error: unknown) => {
         if (active) setLoadError(describeError(error))
+      })
+    listCursos()
+      .then((lista) => {
+        if (active) setCursos(lista)
+      })
+      .catch(() => {
+        if (active) setCursosIndisponiveis(true)
       })
     return () => {
       active = false
@@ -167,10 +182,17 @@ export function PerfilPage() {
                 <select
                   id={`${id}-curso`}
                   value={cursoId}
+                  disabled={cursosIndisponiveis}
                   aria-describedby={`${id}-curso-ajuda`}
                   onChange={(event) => setCursoId(event.target.value)}
                 >
                   <option value="">Prefiro não indicar</option>
+                  {/* Sem a lista, mantém-se o curso atual para não o apagar ao guardar. */}
+                  {cursosIndisponiveis && perfil.curso && (
+                    <option value={perfil.curso.id}>
+                      {perfil.curso.codigo} — {perfil.curso.nome}
+                    </option>
+                  )}
                   {cursos.map((curso) => (
                     <option key={curso.id} value={curso.id}>
                       {curso.codigo} — {curso.nome}
@@ -178,7 +200,9 @@ export function PerfilPage() {
                   ))}
                 </select>
                 <p id={`${id}-curso-ajuda`} className="field-help">
-                  É uma informação declarada por ti: não confirma o teu vínculo à UA.
+                  {cursosIndisponiveis
+                    ? 'Não foi possível carregar a lista de cursos, por isso o curso não pode ser alterado agora.'
+                    : 'É uma informação declarada por ti: não confirma o teu vínculo à UA.'}
                 </p>
               </div>
 
