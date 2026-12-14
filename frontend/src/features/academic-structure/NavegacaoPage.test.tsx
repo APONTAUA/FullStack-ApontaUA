@@ -168,6 +168,32 @@ describe('NavegacaoPage', () => {
     expect(percurso()).toEqual(['Cursos', 'Engenharia Informática', 'Projeto em Engenharia Informática', 'Requisitos'])
   })
 
+  it('na página dos professores mostra só materiais do eLearning e não deixa publicar', async () => {
+    materiais = [MATERIAL, { ...MATERIAL, id: 'm3', titulo: 'Slides da aula 1', origem: 'elearning' }]
+    render(<NavegacaoPage origem="elearning" titulo="Materiais dos professores" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+
+    expect(await screen.findByText('Slides da aula 1')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Materiais dos professores de Requisitos' })).toBeInTheDocument()
+    expect(screen.getByText('Professores · eLearning')).toBeInTheDocument()
+    expect(screen.queryByText('Resumo de requisitos')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Publicar material neste tópico' })).not.toBeInTheDocument()
+  })
+
+  it('na página da comunidade mostra só materiais de estudantes e o formulário de publicação', async () => {
+    materiais = [MATERIAL, { ...MATERIAL, id: 'm3', titulo: 'Slides da aula 1', origem: 'elearning' }]
+    render(<NavegacaoPage origem="comunidade" titulo="Materiais da comunidade" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+
+    expect(await screen.findByText('Resumo de requisitos')).toBeInTheDocument()
+    expect(screen.queryByText('Slides da aula 1')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Publicar material neste tópico' })).toBeInTheDocument()
+  })
+
   it('filtra as unidades curriculares por ano letivo e semestre', async () => {
     await abrirCurso()
 
@@ -193,7 +219,7 @@ describe('NavegacaoPage', () => {
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Percurso' })).getByRole('button', { name: 'Cursos' }))
 
     expect(await screen.findByRole('heading', { name: 'Cursos' })).toBeInTheDocument()
-    expect(percurso()).toEqual(['Cursos'])
+    expect(screen.queryByRole('navigation', { name: 'Percurso' })).not.toBeInTheDocument()
   })
 
   it('avisa quando não há cursos', async () => {

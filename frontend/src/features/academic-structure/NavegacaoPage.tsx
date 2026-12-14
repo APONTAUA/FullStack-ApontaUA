@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../services/api/client'
+import { EtiquetaOrigem, type Origem } from '../../shared/Origem'
 import { BotaoDescarregar } from '../materiais/BotaoDescarregar'
 import { MateriaisRelacionados } from '../materiais/MateriaisRelacionados'
 import { PublicarMaterialForm } from '../materiais/PublicarMaterialForm'
@@ -97,12 +98,34 @@ function Estado({ carregamento, aCarregar, vazio }: { carregamento: Carregamento
   return null
 }
 
+/** Ponto de partida opcional, por exemplo um curso ou uma UC escolhidos num carrossel da página inicial. */
+export type DestinoNavegacao = { curso: Curso; uc?: UnidadeCurricular }
+
 /** US-021 — navegação curso → unidade curricular → tópico → notas de estudo (RN-031, RN-034). */
-export function NavegacaoPage() {
-  const [curso, setCurso] = useState<Curso | null>(null)
+type Props = {
+  inicial?: DestinoNavegacao | null
+  /** Mostra só os materiais desta origem (página dos professores ou da comunidade). */
+  origem?: Origem
+  titulo?: string
+  descricao?: string
+}
+
+const TEXTOS_ORIGEM: Record<Origem, { nivel: (topico: string) => string; vazio: string }> = {
+  elearning: {
+    nivel: (topico) => `Materiais dos professores de ${topico}`,
+    vazio: 'Ainda não há materiais dos professores neste tópico.',
+  },
+  comunidade: {
+    nivel: (topico) => `Notas da comunidade de ${topico}`,
+    vazio: 'Ainda ninguém partilhou notas neste tópico. Sê o primeiro!',
+  },
+}
+
+export function NavegacaoPage({ inicial, origem, titulo = 'Navegar', descricao }: Props = {}) {
+  const [curso, setCurso] = useState<Curso | null>(inicial?.curso ?? null)
   const [anoId, setAnoId] = useState('')
   const [semestreId, setSemestreId] = useState('')
-  const [uc, setUc] = useState<UnidadeCurricular | null>(null)
+  const [uc, setUc] = useState<UnidadeCurricular | null>(inicial?.uc ?? null)
   const [topico, setTopico] = useState<Topico | null>(null)
   const [materialEmEdicao, setMaterialEmEdicao] = useState<MaterialResumo | null>(null)
   const [materialSelecionadoId, setMaterialSelecionadoId] = useState<string | null>(null)
@@ -120,6 +143,16 @@ export function NavegacaoPage() {
     topico ? `${topico.id}:${refreshMateriais}` : null,
     () => listMateriaisDoTopico(topico!.id),
   )
+
+  const materiaisVisiveis = origem
+    ? { ...materiais, data: materiais.data.filter((material) => material.origem === origem) }
+    : materiais
+
+  // Quando a página abre já num curso/UC, leva o foco (e o scroll) para o nível mostrado.
+  const abriuComDestino = useRef(Boolean(inicial))
+  useEffect(() => {
+    if (abriuComDestino.current) focusLater('navegacao-titulo-nivel')
+  }, [])
 
   function irParaCursos() {
     setCurso(null)
@@ -161,27 +194,28 @@ export function NavegacaoPage() {
   if (topico) percurso.push({ label: topico.nome })
 
   return (
-    <section aria-labelledby="navegacao-titulo" className="card">
-      <h2 id="navegacao-titulo">Navegar</h2>
-      <p className="section-intro">
-        Explora os cursos, as unidades curriculares e os tópicos para encontrares as notas de estudo.
-      </p>
+    <section aria-labelledby="navegacao-titulo" className={`card${origem ? ` card-${origem}` : ''}`}>
+      <h2 id="navegacao-titulo">{titulo}</h2>
+      {descricao && <p className="section-intro">{descricao}</p>}
 
-      <nav aria-label="Percurso" className="breadcrumb">
-        <ol>
-          {percurso.map((passo, index) => (
-            <li key={`${index}-${passo.label}`}>
-              {passo.onClick ? (
-                <button type="button" className="button-link" onClick={passo.onClick}>
-                  {passo.label}
-                </button>
-              ) : (
-                <span aria-current="location">{passo.label}</span>
-              )}
-            </li>
-          ))}
-        </ol>
-      </nav>
+      {/* Na lista de cursos o percurso teria só «Cursos», repetindo o título logo abaixo. */}
+      {percurso.length > 1 && (
+        <nav aria-label="Percurso" className="breadcrumb">
+          <ol>
+            {percurso.map((passo, index) => (
+              <li key={`${index}-${passo.label}`}>
+                {passo.onClick ? (
+                  <button type="button" className="button-link" onClick={passo.onClick}>
+                    {passo.label}
+                  </button>
+                ) : (
+                  <span aria-current="location">{passo.label}</span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
 
       {!curso && (
         <section aria-labelledby="navegacao-titulo-nivel" className="subsection">
@@ -293,12 +327,12 @@ export function NavegacaoPage() {
       {topico && (
         <section aria-labelledby="navegacao-titulo-nivel" className="subsection">
           <h3 id="navegacao-titulo-nivel" tabIndex={-1}>
-            Notas de estudo de {topico.nome}
+            {origem ? TEXTOS_ORIGEM[origem].nivel(topico.nome) : `Notas de estudo de ${topico.nome}`}
           </h3>
           <Estado
-            carregamento={materiais}
+            carregamento={materiaisVisiveis}
             aCarregar="A carregar as notas de estudo…"
-            vazio="Este tópico ainda não tem notas de estudo publicadas."
+            vazio={origem ? TEXTOS_ORIGEM[origem].vazio : 'Este tópico ainda não tem notas de estudo publicadas.'}
           />
           {materialEmEdicao && (
             <div>
@@ -320,10 +354,11 @@ export function NavegacaoPage() {
               </button>
             </div>
           )}
-          {materiais.data.length > 0 && (
+          {materiaisVisiveis.data.length > 0 && (
             <ul className="nav-list">
-              {materiais.data.map((material) => (
+              {materiaisVisiveis.data.map((material) => (
                 <li key={material.id} className="material-item">
+                  <EtiquetaOrigem origem={material.origem} />
                   <strong>{material.titulo}</strong>
                   {material.descricao && <p>{material.descricao}</p>}
                   <p className="material-meta">
@@ -384,12 +419,15 @@ export function NavegacaoPage() {
               ))}
             </ul>
           )}
-          <PublicarMaterialForm
-            key={topico.id}
-            ucId={topico.uc_id}
-            topicoId={topico.id}
-            onPublished={() => setRefreshMateriais((version) => version + 1)}
-          />
+          {/* Os materiais dos professores chegam pela importação do eLearning, não por publicação. */}
+          {origem !== 'elearning' && (
+            <PublicarMaterialForm
+              key={topico.id}
+              ucId={topico.uc_id}
+              topicoId={topico.id}
+              onPublished={() => setRefreshMateriais((version) => version + 1)}
+            />
+          )}
         </section>
       )}
     </section>

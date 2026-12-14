@@ -5,6 +5,7 @@ import {
   type UnidadeCurricular,
 } from '../academic-structure/api'
 import { ApiError } from '../../services/api/client'
+import { EtiquetaOrigem } from '../../shared/Origem'
 import { pesquisarMateriais, type MaterialPesquisa } from './api'
 
 type Pesquisa = { q: string; ucId: string; categoria: string; origem: string }
@@ -186,7 +187,7 @@ export function PesquisaPage() {
           >
             <option value="">Todas as origens</option>
             <option value="comunidade">Comunidade</option>
-            <option value="elearning">eLearning</option>
+            <option value="elearning">Professores (eLearning)</option>
           </select>
         </div>
 
@@ -258,6 +259,7 @@ export function PesquisaPage() {
 
                   return (
                     <li key={material.id} className="material-item">
+                      <EtiquetaOrigem origem={material.origem} />
                       <strong>{material.titulo}</strong>
                       {material.descricao && <p>{material.descricao}</p>}
                       <p className="material-meta">
