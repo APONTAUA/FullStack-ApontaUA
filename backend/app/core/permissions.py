@@ -26,7 +26,7 @@ from backend.app.core.config import Settings, settings
 from backend.app.core.database import get_db_session
 from backend.app.core.papeis import Papel
 from backend.app.core.tokens import TokenInvalido, validar_token
-from backend.app.modules.utilizadores.models import EstadoConta, Utilizador
+from backend.app.modules.utilizadores.models import AtribuicaoPapel, EstadoConta, Utilizador
 
 __all__ = [
     "CurrentUser",
@@ -80,7 +80,8 @@ async def _utilizador_simulado(session: AsyncSession, x_dev_user_id: str | None)
 async def _utilizador_do_token(session: AsyncSession, authorization: str | None) -> Utilizador:
     """AUTH_MODE=keycloak: o utilizador é o "sub" de um token válido (US-074).
 
-    O id interno é o "sub" do Keycloak, por isso nunca muda quando o nome ou o email mudam.
+    No primeiro login cria a conta interna com o papel estudante (US-076). O id interno é o
+    "sub" do Keycloak, por isso nunca muda quando o nome ou o email mudam.
     """
     if authorization is None or not authorization.lower().startswith("bearer "):
         raise _nao_autenticado("Missing bearer token.")
@@ -92,7 +93,11 @@ async def _utilizador_do_token(session: AsyncSession, authorization: str | None)
 
     utilizador = await session.get(Utilizador, utilizador_id)
     if utilizador is None:
-        raise _nao_autenticado("Unknown user.")
+        nome = dados.get("name") or dados.get("preferred_username") or "Utilizador"
+        session.add(Utilizador(id=utilizador_id, nome_visivel=nome))
+        session.add(AtribuicaoPapel(utilizador_id=utilizador_id, papel=Papel.ESTUDANTE))
+        await session.commit()
+        utilizador = await session.get(Utilizador, utilizador_id, populate_existing=True)
     return utilizador
 
 

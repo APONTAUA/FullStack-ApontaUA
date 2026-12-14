@@ -1,4 +1,4 @@
-"""Autenticação com tokens do Keycloak (EPIC-10: US-074).
+"""Autenticação com tokens do Keycloak (EPIC-10: US-074 e US-076).
 
 Os tokens são assinados com uma chave RSA gerada no teste, por isso não é preciso o Keycloak.
 """
@@ -10,6 +10,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.core import tokens
@@ -87,12 +88,28 @@ async def test_x_dev_user_id_e_ignorado_em_modo_keycloak(
     assert response.status_code == 401
 
 
-async def test_token_valido_de_utilizador_inexistente_devolve_401(
-    client: AsyncClient, modo_keycloak
+async def test_primeiro_login_cria_o_utilizador_como_estudante(
+    client: AsyncClient,
+    modo_keycloak,
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    response = await client.get(RECEBIDAS, headers=bearer(emitir(uuid.uuid4())))
-    assert response.status_code == 401
-    assert response.json()["detail"] == "Unknown user."
+    novo = uuid.uuid4()
+    token = emitir(novo, nome="Nova Pessoa")
+
+    for _ in range(2):
+        response = await client.get(RECEBIDAS, headers=bearer(token))
+        assert response.status_code == 200, response.text
+
+    async with session_factory() as session:
+        utilizador = await session.get(Utilizador, novo)
+        papeis = list(
+            await session.scalars(
+                select(AtribuicaoPapel.papel).where(AtribuicaoPapel.utilizador_id == novo)
+            )
+        )
+    assert utilizador is not None
+    assert utilizador.nome_visivel == "Nova Pessoa"
+    assert papeis == [Papel.ESTUDANTE]
 
 
 async def test_conta_suspensa_devolve_403(
