@@ -45,8 +45,9 @@ Dockerfiles:
 | `ghcr.io/apontaua/fullstack-apontaua-api` | `Dockerfile` | `API_IMAGE` |
 | `ghcr.io/apontaua/fullstack-apontaua-web` | `deployment/Dockerfile.web` | `WEB_IMAGE` |
 
-Each image receives a commit-specific `sha-<full-commit-sha>` tag and a moving
-`dev` tag. Prefer the SHA tag (or an image digest) in deployment configuration
+Each image is built for `linux/amd64` and `linux/arm64` (for example, Ampere
+VMs), so the same reference works on either architecture. Each image receives
+a commit-specific `sha-<full-commit-sha>` tag and a moving `dev` tag. Prefer the SHA tag (or an image digest) in deployment configuration
 so updates are explicit and can be rolled back. For example:
 
 ```dotenv
@@ -153,6 +154,9 @@ configured bucket to MinIO while preserving the original `Host` and path. Do
 not rewrite the hostname or bucket path after a URL has been signed. The MinIO
 service itself has no published port, and its console is not routed.
 
+The NGINX request body limit follows `MAX_UPLOAD_SIZE_MB` (plus 1 MB for
+multipart overhead), so raising the API limit does not cause NGINX to answer 413.
+
 ## Validate and start
 
 Run from the repository root after setting the local environment file:
@@ -164,10 +168,17 @@ scripts/deployment.sh up
 scripts/deployment.sh status
 ```
 
-`up` pulls the selected images and recreates services as needed without building
-images or removing volumes. It does not run Alembic migrations. Check the
-container and application health through the script before routing users to
-the service.
+`up` pulls the selected API, web and PostgreSQL images, builds the pinned MinIO
+image locally and recreates services as needed, without removing volumes. It
+waits (`docker compose up --wait`) until every container reports healthy before
+running the gateway checks, so a slow start is not reported as a failure. It
+does not run Alembic migrations. Check the container and application health
+through the script before routing users to the service.
+
+The API rejects requests whose `Host` header is not in `ALLOWED_HOSTS`
+(`TrustedHostMiddleware`), including `127.0.0.1`. The API container health check
+and `scripts/deployment.sh status` therefore send the first `ALLOWED_HOSTS`
+entry as `Host`; keep the public hostname first in that list.
 
 Database migrations remain an explicit maintenance action. After a verified
 backup and compatibility review, an operator can run the Alembic migration
@@ -190,8 +201,9 @@ the approved firewall and ingress design require it.
 
 By default, the deployment NGINX listens on HTTP and is intended to sit behind
 an IT-provided TLS-terminating reverse proxy. The proxy must preserve the Host
-header, path and query string for signed MinIO URLs, and should forward
-`X-Forwarded-Proto`.
+header, path and query string for signed MinIO URLs. NGINX ignores any
+`X-Forwarded-Proto` sent by the client and forwards the scheme on which it
+received the request, so a client cannot claim HTTPS.
 
 If the deployment host is approved to terminate TLS directly at NGINX, provide
 certificate and key paths managed by IT and use the TLS overlay:
@@ -207,6 +219,12 @@ Set `TLS_CERTIFICATE_FILE`, `TLS_PRIVATE_KEY_FILE` and `HTTPS_PORT` in the local
 environment file. The overlay requires real certificate files and does not
 create or provide certificates. Set `MINIO_PUBLIC_ENDPOINT` to the public HTTPS
 origin, including a non-standard public port if applicable.
+
+With the overlay, the HTTP port (`WEB_PORT`) no longer serves the application: it
+answers `/nginx-health` for the container health check and redirects every
+other request to `https://<host><path>` (HTTP 308). The redirect targets the
+default HTTPS port, so publish HTTPS on port 443 when users reach the host
+directly.
 
 ## Updating and rollback
 

@@ -1,0 +1,16 @@
+# Modo TLS (compose.deployment.tls.yaml): a porta HTTP deixa de servir a aplicação e
+# redireciona para HTTPS. Só o health check do NGINX responde em HTTP, para o Docker.
+server {
+    listen 8080;
+    server_name _;
+
+    location = /nginx-health {
+        access_log off;
+        add_header Content-Type text/plain;
+        return 200 "ok\n";
+    }
+
+    location / {
+        return 308 https://$host$request_uri;
+    }
+}

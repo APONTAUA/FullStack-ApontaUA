@@ -5,6 +5,7 @@ services:
     image: ${WEB_IMAGE:?Define WEB_IMAGE as a published GHCR image reference}
     environment:
       MINIO_BUCKET: ${MINIO_BUCKET:-apontaua-files}
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-25}
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}:8080"
     networks:
@@ -91,7 +92,13 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)"
+        # O TrustedHostMiddleware recusa Host: 127.0.0.1 quando não está em ALLOWED_HOSTS,
+        # por isso o pedido usa o primeiro host permitido do deployment.
+        - >-
+          import json, os, urllib.request;
+          host = json.loads(os.environ['ALLOWED_HOSTS'])[0];
+          urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/api/v1/health/ready',
+          headers={'Host': host}), timeout=3)
       interval: 10s
       timeout: 5s
       retries: 10

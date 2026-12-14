@@ -122,6 +122,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      # As imagens também são publicadas para arm64 (VMs Ampere).
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -146,6 +150,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.backend-meta.outputs.tags }}
           labels: ${{ steps.backend-meta.outputs.labels }}
@@ -166,6 +171,7 @@ jobs:
         with:
           context: .
           file: ./deployment/Dockerfile.web
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.web-meta.outputs.tags }}
           labels: ${{ steps.web-meta.outputs.labels }}

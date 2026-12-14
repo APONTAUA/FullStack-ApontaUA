@@ -1,15 +1,12 @@
-map $http_x_forwarded_proto $apontaua_forwarded_proto {
-    default $http_x_forwarded_proto;
-    ""      $scheme;
-}
-
+# O X-Forwarded-Proto enviado pelo cliente é ignorado: o NGINX indica sempre o esquema
+# com que recebeu o pedido, para o cliente não poder fingir HTTPS.
 server {
     listen 8080;
     server_name _;
 
     root /usr/share/nginx/html;
     index index.html;
-    client_max_body_size 26m;
+    client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE};
     resolver 127.0.0.11 ipv6=off valid=10s;
 
     location = /nginx-health {
@@ -29,7 +26,7 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $apontaua_forwarded_proto;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_connect_timeout 5s;
         proxy_read_timeout 60s;
     }
@@ -43,7 +40,7 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $apontaua_forwarded_proto;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_connect_timeout 5s;
