@@ -4,13 +4,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.api.openapi import unprocessable_response
 from backend.app.core.database import get_db_session
 from backend.app.core.permissions import CurrentUser, Papel, UtilizadorAutenticado, require_roles
+from backend.app.modules.academic.models import Curso
 from backend.app.modules.utilizadores import service
-from backend.app.modules.utilizadores.models import EstadoConta
+from backend.app.modules.utilizadores.models import EstadoConta, Utilizador
 from backend.app.modules.utilizadores.schemas import (
     AtribuicaoPapelCreate,
+    CursoResumoRead,
     EstadoContaUpdate,
+    PerfilRead,
+    PerfilUpdate,
     UtilizadorRead,
 )
 
@@ -26,6 +31,68 @@ NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User no
 @router.get("/me", response_model=UtilizadorRead, summary="Mostra o utilizador autenticado")
 async def obter_eu(utilizador: CurrentUser, session: Session) -> UtilizadorRead:
     return UtilizadorRead.model_validate(await service.obter_utilizador(session, utilizador.id))
+
+
+async def _perfil(session: AsyncSession, utilizador: Utilizador) -> PerfilRead:
+    curso = await session.get(Curso, utilizador.curso_id) if utilizador.curso_id else None
+    return PerfilRead(
+        id=utilizador.id,
+        nome_visivel=utilizador.nome_visivel,
+        email=utilizador.email,
+        categoria=utilizador.categoria,
+        estado_verificacao=utilizador.estado_verificacao,
+        papeis=utilizador.papeis,
+        curso=CursoResumoRead.model_validate(curso) if curso else None,
+        anos_experiencia_docente=utilizador.anos_experiencia_docente,
+        pode_indicar_experiencia_docente=Papel.DOCENTE in utilizador.papeis,
+    )
+
+
+@router.get(
+    "/me/perfil",
+    response_model=PerfilRead,
+    summary="Mostra o perfil do utilizador autenticado",
+    description=(
+        "US-010. O email, a categoria e o estado de verificação são institucionais e só se "
+        "leem; o curso e os anos de experiência docente são declarados pelo próprio."
+    ),
+)
+async def obter_perfil(utilizador: CurrentUser, session: Session) -> PerfilRead:
+    return await _perfil(session, await service.obter_utilizador(session, utilizador.id))
+
+
+@router.patch(
+    "/me/perfil",
+    response_model=PerfilRead,
+    summary="Atualiza o perfil do utilizador autenticado",
+    description=(
+        "US-010. Só aceita `nome_visivel`, `curso_id` e `anos_experiencia_docente`; campos "
+        "omitidos ficam iguais e os opcionais limpam-se com null. O identificador, o email, a "
+        "categoria e o estado de verificação são recusados (422). Só quem tem o papel docente "
+        "pode indicar anos de experiência docente."
+    ),
+    responses={
+        422: unprocessable_response(
+            "Os dados são inválidos, o curso não existe ou o campo não é editável.",
+            "Degree programme not found.",
+        )
+    },
+)
+async def atualizar_perfil(
+    dados: PerfilUpdate, utilizador: CurrentUser, session: Session
+) -> PerfilRead:
+    try:
+        atualizado = await service.atualizar_perfil(session, utilizador.id, dados)
+    except service.CursoNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Degree programme not found."
+        ) from None
+    except service.ExperienciaSoParaDocentes:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Only users with the lecturer role can declare teaching experience.",
+        ) from None
+    return await _perfil(session, atualizado)
 
 
 @router.get("", response_model=list[UtilizadorRead], summary="Lista os utilizadores")

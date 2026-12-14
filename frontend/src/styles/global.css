@@ -191,3 +191,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 /* US-030 — download de materiais */
 .download { display: grid; justify-items: start; gap: 0.35rem; margin-top: 0.75rem; }
+
+/* US-010 — perfil: dados institucionais, só de leitura */
+.profile-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .75rem; margin: 0; }
+.profile-facts div { padding: .75rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.profile-facts dt { color: var(--muted); font-size: .8125rem; font-weight: 600; }
+.profile-facts dd { margin: .25rem 0 0; overflow-wrap: anywhere; }

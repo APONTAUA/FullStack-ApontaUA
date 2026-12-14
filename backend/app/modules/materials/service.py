@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from fastapi import UploadFile
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
@@ -22,6 +22,7 @@ from backend.app.modules.materials.models import (
     EstadoMaterial,
     Material,
     OrigemMaterial,
+    RegistoDescarga,
     VersaoMaterial,
 )
 from backend.app.modules.materials.schemas import AssociacaoUpdate, MaterialCreate, MaterialUpdate
@@ -272,6 +273,7 @@ async def pesquisar_materiais(
     uc_id: uuid.UUID | None = None,
     categoria: CategoriaMaterial | None = None,
     ano_letivo: str | None = None,
+    origem: OrigemMaterial | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> list[tuple[Material, uuid.UUID]]:
@@ -302,6 +304,9 @@ async def pesquisar_materiais(
         except AnoLetivoNaoEncontrado:
             return []
         condicoes.append(Material.ano_letivo_id == ano_letivo_id)
+
+    if origem is not None:
+        condicoes.append(Material.origem == origem)
 
     consulta = (
         select(Material, Topico.uc_id)
@@ -335,6 +340,38 @@ async def obter_material(session: AsyncSession, material_id: uuid.UUID) -> Publi
         ficheiro=ficheiro,
         uc_id=topico.uc_id,
     )
+
+
+async def listar_materiais_relacionados(
+    session: AsyncSession,
+    material_id: uuid.UUID,
+    *,
+    limit: int = 10,
+) -> list[tuple[Material, uuid.UUID]]:
+    """Identifica materiais relacionados da mesma UC (US-039)."""
+    principal = await obter_material(session, material_id)
+
+    consulta = (
+        select(Material, Topico.uc_id)
+        .join(Topico, Material.topico_id == Topico.id)
+        .where(
+            Topico.uc_id == principal.uc_id,
+            Material.estado == EstadoMaterial.PUBLICADO,
+            Material.id != material_id,
+        )
+        .order_by(
+            case(
+                (Material.categoria == principal.material.categoria, 0),
+                else_=1,
+            ),
+            Material.publicado_em.desc(),
+            Material.id.desc(),
+        )
+        .limit(limit)
+    )
+
+    resultado = await session.execute(consulta)
+    return [(material, uc_id) for material, uc_id in resultado.all()]
 
 
 async def atualizar_metadados(
@@ -427,17 +464,21 @@ class Download:
 
 
 async def preparar_download(
-    session: AsyncSession, armazenamento: Armazenamento, material_id: uuid.UUID
+    session: AsyncSession,
+    armazenamento: Armazenamento,
+    material_id: uuid.UUID,
+    utilizador_id: uuid.UUID,
 ) -> Download:
     """URL temporário para o ficheiro original da versão atual (US-030).
 
     Só materiais publicados podem ser descarregados; o ficheiro é entregue tal como foi
-    enviado, com o nome original (critérios 3 e 4).
+    enviado, com o nome original (critérios 3 e 4). A descarga só fica registada quando o
+    link é entregue; o ficheiro segue depois diretamente do armazenamento para o utilizador.
     """
     material = await session.get(Material, material_id)
     if material is None or material.estado != EstadoMaterial.PUBLICADO:
         raise MaterialNaoEncontrado
-    _, ficheiro = await _versao_atual(session, material.id)
+    versao, ficheiro = await _versao_atual(session, material.id)
     # Critério 6: avisar quando o ficheiro já não está no armazenamento.
     if not await armazenamento.exists(ficheiro.object_key):
         logger.warning(
@@ -453,4 +494,8 @@ async def preparar_download(
         file_name=ficheiro.original_name,
         content_type=ficheiro.mime_type,
     )
+    session.add(
+        RegistoDescarga(material_id=material.id, versao=versao.numero, utilizador_id=utilizador_id)
+    )
+    await session.commit()
     return Download(url=url, expira_em=expira_em, ficheiro=ficheiro)

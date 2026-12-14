@@ -939,6 +939,102 @@ async def test_consultar_material_removido_devolve_404(
     assert resposta.json()["detail"] == "Material not found."
 
 
+
+# --- US-039 — Descoberta de materiais relacionados ---
+
+
+async def test_relacionados_prioriza_categoria_e_exclui_irrelevantes(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    principal = await publicar(
+        client, estrutura, titulo="Material principal", categoria="apontamentos"
+    )
+    outra_categoria = await publicar(
+        client, estrutura, titulo="Exercícios relacionados", categoria="exercicios"
+    )
+    mesma_categoria = await publicar(
+        client, estrutura, titulo="Outros apontamentos", categoria="apontamentos"
+    )
+    outra_uc = await publicar(
+        client,
+        estrutura,
+        titulo="Apontamentos de outra UC",
+        categoria="apontamentos",
+        uc_id=str(estrutura["outra_uc"]),
+        topico_id=str(estrutura["topico_outra"]),
+    )
+    removido = await publicar(
+        client, estrutura, titulo="Material removido", categoria="apontamentos"
+    )
+
+    for resposta in (principal, outra_categoria, mesma_categoria, outra_uc, removido):
+        assert resposta.status_code == 201, resposta.text
+
+    async with session_factory() as session:
+        material = await session.get(Material, uuid.UUID(removido.json()["id"]))
+        assert material is not None
+        material.estado = EstadoMaterial.REMOVIDO
+        await session.commit()
+
+    resposta = await client.get(
+        f'{URL}/{principal.json()["id"]}/relacionados',
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    resultados = resposta.json()
+
+    assert [item["id"] for item in resultados] == [
+        mesma_categoria.json()["id"],
+        outra_categoria.json()["id"],
+    ]
+    assert all(item["uc_id"] == str(estrutura["uc"]) for item in resultados)
+    assert resultados[0]["categoria"] == "apontamentos"
+    assert resultados[1]["categoria"] == "exercicios"
+
+
+
+async def test_relacionados_material_inexistente_devolve_404(
+    client: AsyncClient,
+) -> None:
+    resposta = await client.get(
+        f"{URL}/{uuid.uuid4()}/relacionados",
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 404
+    assert resposta.json()["detail"] == "Material not found."
+
+
+async def test_relacionados_material_removido_devolve_404(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    publicacao = await publicar(client, estrutura)
+    assert publicacao.status_code == 201
+
+    material_id = uuid.UUID(publicacao.json()["id"])
+
+    async with session_factory() as session:
+        material = await session.get(Material, material_id)
+        assert material is not None
+        material.estado = EstadoMaterial.REMOVIDO
+        await session.commit()
+
+    resposta = await client.get(
+        f"{URL}/{material_id}/relacionados",
+        headers=headers(),
+    )
+
+    assert resposta.status_code == 404
+    assert resposta.json()["detail"] == "Material not found."
+
+
 # --- US-034 — Filtrar pesquisa por unidade curricular ---
 
 
@@ -1393,3 +1489,127 @@ async def test_material_elearning_nao_pode_ser_editado_por_metadados(
     assert resumo["pode_editar_metadados"] is False
     # US-045 aplica-se a materiais publicados de outro autor, independentemente da origem.
     assert resumo["pode_sugerir"] is True
+
+
+# --- US-037 — Filtrar pesquisa por origem do material ---
+
+
+async def test_pesquisa_filtra_origem_e_combina_criterios(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    comunidade = await publicar(
+        client, estrutura, titulo="Algoritmos comunidade",
+        categoria="apontamentos",
+    )
+    elearning = await publicar(
+        client, estrutura, titulo="Algoritmos eLearning",
+        categoria="apontamentos",
+    )
+    exercicios = await publicar(
+        client, estrutura, titulo="Algoritmos exercícios",
+        categoria="exercicios",
+    )
+    outra_uc = await publicar(
+        client, estrutura, titulo="Algoritmos outra UC",
+        categoria="apontamentos",
+        uc_id=str(estrutura["outra_uc"]),
+        topico_id=str(estrutura["topico_outra"]),
+    )
+
+    publicados = (comunidade, elearning, exercicios, outra_uc)
+    assert all(r.status_code == 201 for r in publicados)
+
+    async with session_factory() as session:
+        for resposta in (elearning, exercicios, outra_uc):
+            material = await session.get(
+                Material, uuid.UUID(resposta.json()["id"])
+            )
+            assert material is not None
+            material.origem = OrigemMaterial.ELEARNING
+        await session.commit()
+
+    url = f"{URL}/pesquisa"
+
+    comunidade_resultado = await client.get(
+        url, params={"q": "algoritmos", "origem": "comunidade"},
+        headers=headers(),
+    )
+    assert comunidade_resultado.status_code == 200
+    assert [m["id"] for m in comunidade_resultado.json()] == [
+        comunidade.json()["id"]
+    ]
+
+    elearning_resultado = await client.get(
+        url, params={"q": "algoritmos", "origem": "elearning"},
+        headers=headers(),
+    )
+    assert elearning_resultado.status_code == 200
+    assert {m["id"] for m in elearning_resultado.json()} == {
+        elearning.json()["id"],
+        exercicios.json()["id"],
+        outra_uc.json()["id"],
+    }
+    assert all(
+        m["origem"] == "elearning"
+        for m in elearning_resultado.json()
+    )
+
+    combinado = await client.get(
+        url,
+        params={
+            "q": "algoritmos",
+            "uc_id": str(estrutura["uc"]),
+            "categoria": "apontamentos",
+            "origem": "elearning",
+        },
+        headers=headers(),
+    )
+    assert combinado.status_code == 200
+    assert [m["id"] for m in combinado.json()] == [
+        elearning.json()["id"]
+    ]
+
+    sem_origem = await client.get(
+        url,
+        params={
+            "q": "algoritmos",
+            "uc_id": str(estrutura["uc"]),
+            "categoria": "apontamentos",
+        },
+        headers=headers(),
+    )
+    assert sem_origem.status_code == 200
+    assert {m["id"] for m in sem_origem.json()} == {
+        comunidade.json()["id"],
+        elearning.json()["id"],
+    }
+
+
+async def test_pesquisa_rejeita_origem_invalida(
+    client: AsyncClient,
+) -> None:
+    resposta = await client.get(
+        f"{URL}/pesquisa",
+        params={"q": "algoritmos", "origem": "invalida"},
+        headers=headers(),
+    )
+    assert resposta.status_code == 422
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

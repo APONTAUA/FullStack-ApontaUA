@@ -42,7 +42,7 @@ const MATERIAIS: MaterialPesquisa[] = [
     titulo: 'Algoritmos e redes',
     descricao: null,
     categoria: 'exercicios',
-    origem: 'comunidade',
+    origem: 'elearning',
     ano_letivo: '2026/2027',
     uc_id: 'uc2',
     topico_id: 't2',
@@ -103,6 +103,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const ucId = url.searchParams.get('uc_id')
     const categoria = url.searchParams.get('categoria')
     const anoLetivo = url.searchParams.get('ano_letivo')
+    const origem = url.searchParams.get('origem')
 
     return json(
       MATERIAIS.filter(
@@ -110,7 +111,8 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
           material.titulo.toLowerCase().includes(q) &&
           (!ucId || material.uc_id === ucId) &&
           (!categoria || material.categoria === categoria) &&
-          (!anoLetivo || material.ano_letivo === anoLetivo),
+          (!anoLetivo || material.ano_letivo === anoLetivo) &&
+          (!origem || material.origem === origem),
       ),
     )
   }
@@ -390,5 +392,85 @@ describe('PesquisaPage — US-035 + US-036', () => {
     expect(consultas[1].searchParams.has('categoria')).toBe(false)
     expect(consultas[1].searchParams.get('ano_letivo')).toBe('2025/2026')
     expect(screen.getByLabelText('Ano letivo (opcional)')).toHaveValue('2025/2026')
+  })
+})
+
+describe('PesquisaPage — US-037', () => {
+  it('filtra por comunidade e eLearning e permite remover a origem', async () => {
+    render(<PesquisaPage />)
+
+    expect(screen.getByRole('option', { name: 'Todas as origens' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Comunidade' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'eLearning' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Origem (opcional)'), {
+      target: { value: 'elearning' },
+    })
+
+    escreverPesquisa('algoritmos')
+
+    expect(await screen.findByText('Algoritmos e redes')).toBeInTheDocument()
+    expect(screen.queryByText('Algoritmos distribuídos')).not.toBeInTheDocument()
+    expect(consultas[0].searchParams.get('origem')).toBe('elearning')
+
+    fireEvent.change(screen.getByLabelText('Origem (opcional)'), {
+      target: { value: 'comunidade' },
+    })
+
+    expect(await screen.findByText('Algoritmos distribuídos')).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(screen.queryByText('Algoritmos e redes')).not.toBeInTheDocument()
+    })
+
+    expect(consultas[1].searchParams.get('origem')).toBe('comunidade')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover origem' }))
+
+    expect(await screen.findByText('Algoritmos e redes')).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(consultas).toHaveLength(3)
+    })
+
+    expect(consultas[2].searchParams.has('origem')).toBe(false)
+    expect(screen.getByLabelText('Origem (opcional)')).toHaveValue('')
+  })
+
+  it('combina origem, categoria e unidade curricular', async () => {
+    render(<PesquisaPage />)
+
+    await screen.findByRole('option', { name: /Engenharia de Software/ })
+
+    fireEvent.change(screen.getByLabelText('Unidade curricular (opcional)'), {
+      target: { value: 'uc2' },
+    })
+
+    fireEvent.change(screen.getByLabelText('Categoria (opcional)'), {
+      target: { value: 'exercicios' },
+    })
+
+    fireEvent.change(screen.getByLabelText('Origem (opcional)'), {
+      target: { value: 'elearning' },
+    })
+
+    escreverPesquisa('algoritmos')
+
+    expect(await screen.findByText('Algoritmos e redes')).toBeInTheDocument()
+    expect(screen.queryByText('Algoritmos distribuídos')).not.toBeInTheDocument()
+
+    expect(consultas[0].searchParams.get('uc_id')).toBe('uc2')
+    expect(consultas[0].searchParams.get('categoria')).toBe('exercicios')
+    expect(consultas[0].searchParams.get('origem')).toBe('elearning')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover origem' }))
+
+    await waitFor(() => {
+      expect(consultas).toHaveLength(2)
+    })
+
+    expect(consultas[1].searchParams.has('origem')).toBe(false)
+    expect(consultas[1].searchParams.get('uc_id')).toBe('uc2')
+    expect(consultas[1].searchParams.get('categoria')).toBe('exercicios')
   })
 })

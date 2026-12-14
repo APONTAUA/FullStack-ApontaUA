@@ -9,7 +9,7 @@ import {
 import { ApiError } from '../../services/api/client'
 import { pesquisarMateriais, type MaterialPesquisa } from './api'
 
-type Pesquisa = { q: string; ucId: string; categoria: string; anoLetivo: string }
+type Pesquisa = { q: string; ucId: string; categoria: string; anoLetivo: string; origem: string }
 
 type Resultado = {
   chave: string
@@ -45,6 +45,7 @@ export function PesquisaPage() {
   const [anosLetivos, setAnosLetivos] = useState<AnoLetivo[]>([])
   const [anosLoading, setAnosLoading] = useState(true)
   const [anosErro, setAnosErro] = useState<string | null>(null)
+  const [origem, setOrigem] = useState('')
   const [unidades, setUnidades] = useState<UnidadeCurricular[]>([])
   const [unidadesLoading, setUnidadesLoading] = useState(true)
   const [unidadesErro, setUnidadesErro] = useState<string | null>(null)
@@ -104,6 +105,7 @@ export function PesquisaPage() {
       pesquisa.ucId || undefined,
       pesquisa.categoria || undefined,
       pesquisa.anoLetivo || undefined,
+      pesquisa.origem || undefined,
     )
       .then((materiais) => {
         if (ativo) setResultado({ chave, materiais })
@@ -139,12 +141,19 @@ export function PesquisaPage() {
     )
   }
 
+  function alterarOrigem(novaOrigem: string) {
+    setOrigem(novaOrigem)
+    setPesquisa((anterior) =>
+      anterior ? { ...anterior, origem: novaOrigem } : null,
+    )
+  }
+
   function submeterPesquisa(evento: React.SubmitEvent<HTMLFormElement>) {
     evento.preventDefault()
     const q = termo.trim()
     if (!q) return
 
-    setPesquisa({ q, ucId, categoria, anoLetivo })
+    setPesquisa({ q, ucId, categoria, anoLetivo, origem })
   }
 
   const chaveAtual = pesquisa ? JSON.stringify(pesquisa) : null
@@ -155,7 +164,7 @@ export function PesquisaPage() {
     <section className="card" aria-labelledby="pesquisa-titulo">
       <h2 id="pesquisa-titulo">Pesquisar materiais</h2>
       <p className="section-intro">
-        Pesquisa materiais académicos e filtra os resultados por unidade curricular, categoria e ano letivo.
+          Pesquisa materiais académicos e filtra os resultados por unidade curricular, categoria, ano letivo e origem.
       </p>
 
       <form onSubmit={submeterPesquisa}>
@@ -229,6 +238,18 @@ export function PesquisaPage() {
           </p>
         )}
 
+        <div className="field">
+          <label htmlFor="pesquisa-origem">Origem (opcional)</label>
+          <select
+            id="pesquisa-origem"
+            value={origem}
+            onChange={(evento) => alterarOrigem(evento.target.value)}
+          >
+            <option value="">Todas as origens</option>
+            <option value="comunidade">Comunidade</option>
+            <option value="elearning">eLearning</option>
+          </select>
+        </div>
         {unidadesLoading && <p>A carregar unidades curriculares…</p>}
         {unidadesErro && (
           <p className="status status-error" role="alert">
@@ -263,6 +284,15 @@ export function PesquisaPage() {
             onClick={() => alterarFiltroAnoLetivo('')}
           >
             Remover filtro de ano letivo
+          </button>
+        )}
+        {origem && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => alterarOrigem('')}
+          >
+            Remover origem
           </button>
         )}
 

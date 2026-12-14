@@ -17,6 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.config import settings
 from backend.app.core.papeis import Papel
 from backend.app.core.permissions import dev_roles_enabled
+
+# O CLI corre num processo isolado, sem a aplicação que regista os restantes modelos. Utilizador
+# tem uma FK para curso.id, por isso Curso tem de estar no metadata antes de criar utilizadores.
+from backend.app.modules.academic import models as academic_models  # noqa: F401
 from backend.app.modules.utilizadores.models import AtribuicaoPapel, Utilizador
 
 # Os mesmos identificadores estão em frontend/src/services/api/client.ts (DEV_USERS).

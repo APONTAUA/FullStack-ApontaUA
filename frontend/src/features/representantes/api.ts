@@ -23,6 +23,19 @@ export function listRepresentantes(): Promise<Representante[]> {
   return apiRequest<Representante[]>('/representantes')
 }
 
+/** US-012 — cursos e UC pelos quais o utilizador autenticado responde (vazio se não for representante). */
+export function listMeusAmbitos(): Promise<Ambito[]> {
+  return apiRequest<Ambito[]>('/representantes/me')
+}
+
+/** Uma UC está no âmbito se foi atribuída diretamente ou se pertence a um curso atribuído. */
+export function abrangeUc(ambitos: Ambito[], uc: { id: string; curso_id?: string | null }): boolean {
+  return ambitos.some(
+    (ambito) =>
+      ambito.unidade_curricular?.id === uc.id || (uc.curso_id != null && ambito.curso?.id === uc.curso_id),
+  )
+}
+
 export function nomearRepresentante(utilizadorId: string, tipo: TipoAlvo, alvoId: string): Promise<Ambito> {
   const alvo = tipo === 'curso' ? { curso_id: alvoId } : { unidade_curricular_id: alvoId }
   return apiRequest<Ambito>('/representantes/ambitos', {
