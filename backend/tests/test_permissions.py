@@ -1,12 +1,13 @@
-"""Papel simulado (X-Dev-Role) só com APP_ENV explícito de desenvolvimento ou teste."""
+"""Utilizador simulado (X-Dev-User-Id) só com APP_ENV explícito de desenvolvimento ou teste."""
 
 import pytest
 from httpx import AsyncClient
 
 from backend.app.core import permissions
 from backend.app.core.config import Settings
+from backend.tests.apoio import como
 
-ADMIN = {"X-Dev-Role": "administrador"}
+ADMIN = como("administrador")
 
 
 def make_settings(monkeypatch: pytest.MonkeyPatch, app_env: str | None) -> Settings:

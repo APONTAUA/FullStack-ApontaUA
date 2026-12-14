@@ -37,14 +37,51 @@ vem das mesmas variáveis de ambiente da API; `alembic.ini` não guarda credenci
 
 `uv run --group test pytest` corre os testes com SQLite em memória, sem precisar de PostgreSQL.
 
-## Permissões provisórias
+## Utilizadores, papéis e permissões
 
-Enquanto a autenticação institucional (EPIC-01) e os papéis (EPIC-02) não existem,
-as rotas protegidas leem o papel do cabeçalho `X-Dev-Role` (por exemplo,
-`X-Dev-Role: administrador`). Isto só funciona com `APP_ENV` definido explicitamente
-como `development` ou `test` (o `.env.example` e o `compose.yaml` já o definem). Se
-`APP_ENV` faltar ou tiver outro valor, as rotas protegidas devolvem 401. A lógica está em
-`backend/app/core/permissions.py` e deve ser substituída quando a autenticação existir.
+Os utilizadores ficam na tabela `utilizador` e os papéis em `atribuicao_papel` (US-008). Um
+utilizador pode ter vários papéis; não existe papel de curador. Só administradores atribuem e
+revogam papéis, através de `/api/v1/utilizadores` e `/api/v1/utilizadores/{id}/papeis`.
+
+As permissões são verificadas no backend em cada pedido, com os papéis lidos da base de dados
+(US-009), por isso uma alteração de papéis vale logo para o pedido seguinte. A lógica está em
+`backend/app/core/permissions.py` (`get_current_user` e `require_roles`).
+
+Enquanto a autenticação institucional (EPIC-01) não existe, o utilizador é indicado no cabeçalho
+`X-Dev-User-Id` (o UUID interno). Isto só funciona com `APP_ENV` definido explicitamente como
+`development` ou `test`; caso contrário, as rotas protegidas devolvem 401. Quando o login
+existir, só `get_current_user` muda.
+
+Utilizadores iniciais (depois de `alembic upgrade head`):
+
+```bash
+# Um utilizador simulado por papel, para o seletor do frontend (só em development)
+uv run python -m backend.app.modules.utilizadores.seed dev
+
+# Primeiro administrador num ambiente novo
+uv run python -m backend.app.modules.utilizadores.seed admin "Nome Visível" email@ua.pt
+```
+
+O material guarda o autor em `autor_id`. A chave estrangeira `material.autor_id → utilizador.id`
+fica para uma migração própria, depois de confirmar que os dados existentes têm autores válidos.
+
+## Materiais
+
+`POST /api/v1/materiais` recebe um formulário `multipart/form-data` com os metadados
+(`titulo`, `categoria`, `uc_id`, `topico_id` e, opcionalmente, `descricao` e `ano_letivo`)
+e o ficheiro em `ficheiro`. Aceita PDF, MD, DOC/DOCX, XLS/XLSX, PPT/PPTX, JPEG e PNG, até
+`MAX_UPLOAD_SIZE_MB`. O ficheiro vai para o MinIO e a publicação cria o material e a sua
+versão 1.
+
+`PATCH /api/v1/materiais/{id}/associacao` muda a UC e o tópico de um material
+(`{"uc_id": ..., "topico_id": ...}`), com as mesmas validações da publicação. Só o autor
+ou um administrador o podem fazer; as versões e o ficheiro não mudam.
+
+`PATCH /api/v1/materiais/{id}` atualiza parcialmente título, descrição, categoria e ano letivo.
+Só o autor do material da comunidade pode usar esta operação. Campos omitidos mantêm-se;
+descrição e ano letivo podem ser limpos com `null`. Autoria, origem, data de publicação,
+associação académica, ficheiro e versões não são alterados. Para mudar a associação, use a rota
+`/associacao`.
 
 ## Persistência e integrações
 

@@ -18,8 +18,8 @@ class FakeClient:
     def put_object(self, *args, **kwargs) -> None:
         self.calls.append((args, kwargs))
 
-    def presigned_get_object(self, *, bucket_name, object_name, expires):
-        self.calls.append((bucket_name, object_name, expires))
+    def presigned_get_object(self, *, bucket_name, object_name, expires, response_headers=None):
+        self.calls.append((bucket_name, object_name, expires, response_headers))
         return f"{self.endpoint}/{bucket_name}/{object_name}?signature=signed"
 
     def stat_object(self, _bucket, _key):
@@ -77,6 +77,23 @@ async def test_presigned_url_uses_browser_accessible_signing_host(storage) -> No
     url = await client.presigned_download("docs/a.pdf", timedelta(minutes=5))
     assert url.startswith("https://files.example.test/private-files/docs/a.pdf?")
     assert clients[1].calls[0][2] == timedelta(minutes=5)
+    assert clients[1].calls[0][3] is None
+
+
+@pytest.mark.asyncio
+async def test_presigned_url_keeps_original_file_name(storage) -> None:
+    client, clients = storage
+    await client.presigned_download(
+        "docs/a.pdf",
+        timedelta(minutes=5),
+        file_name='Resumo "final" ção.pdf',
+        content_type="application/pdf",
+    )
+    headers = clients[1].calls[0][3]
+    assert headers["response-content-type"] == "application/pdf"
+    disposition = headers["response-content-disposition"]
+    assert disposition.startswith('attachment; filename="Resumo _final_ __o.pdf"')
+    assert "filename*=UTF-8''Resumo%20%22final%22%20%C3%A7%C3%A3o.pdf" in disposition
 
 
 @pytest.mark.asyncio

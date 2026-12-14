@@ -29,6 +29,25 @@ app = FastAPI(
     title=settings.app_name,
     description="API REST modular para a base de conhecimento colaborativa ApontaUA.",
     version="0.1.0",
+    openapi_tags=[
+        {
+            "name": "academic",
+            "description": (
+                "Estrutura académica: cursos, unidades curriculares, anos letivos, semestres e "
+                "tópicos. As operações de leitura requerem utilizador autenticado; as alterações "
+                "requerem o papel administrador."
+            ),
+        },
+        {
+            "name": "materials",
+            "description": (
+                "Publicação de materiais, consulta de resumos por tópico e download do ficheiro "
+                "original. A listagem não fornece URLs de download: pedem-se a /{id}/download."
+            ),
+        },
+        {"name": "health", "description": "Estado da API e das suas dependências."},
+        {"name": "utilizadores", "description": "Consulta e gestão de utilizadores e papéis."},
+    ],
     openapi_url=openapi_url,
     docs_url=docs_url,
     redoc_url=redoc_url,

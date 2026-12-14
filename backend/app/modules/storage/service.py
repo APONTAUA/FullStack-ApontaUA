@@ -3,7 +3,7 @@
 import asyncio
 from datetime import timedelta
 from typing import BinaryIO
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from minio.error import S3Error
 
@@ -22,6 +22,12 @@ def _client(endpoint: str, access_key: str, secret_key: str, region: str) -> Min
         secure=parsed.scheme == "https",
         region=region,
     )
+
+
+def _attachment(file_name: str) -> str:
+    """Content-Disposition com nome ASCII de recurso e nome UTF-8 completo (RFC 6266)."""
+    ascii_name = file_name.encode("ascii", "replace").decode().replace("?", "_").replace('"', "_")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(file_name, safe='')}"
 
 
 class ObjectStorage:
@@ -74,12 +80,28 @@ class ObjectStorage:
         self,
         object_key: str,
         expires: timedelta = timedelta(minutes=10),
+        *,
+        file_name: str | None = None,
+        content_type: str | None = None,
     ) -> str:
+        """URL temporário para descarregar o objeto.
+
+        Com `file_name`, o browser guarda o ficheiro com esse nome em vez da chave interna.
+        """
+        extra: dict[str, dict[str, str]] = {}
+        headers: dict[str, str] = {}
+        if file_name:
+            headers["response-content-disposition"] = _attachment(file_name)
+        if content_type:
+            headers["response-content-type"] = content_type
+        if headers:
+            extra["response_headers"] = headers
         return await asyncio.to_thread(
             self._url_client.presigned_get_object,
             bucket_name=self.bucket,
             object_name=object_key,
             expires=expires,
+            **extra,
         )
 
     async def exists(self, object_key: str) -> bool:

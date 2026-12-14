@@ -1,4 +1,4 @@
-Componente,Versão/tag observada,Tipo,Utilização,Licença,Fonte,Observações
+﻿Componente,Versão/tag observada,Tipo,Utilização,Licença,Fonte,Observações
 uv CLI,0.13.7,Executável de build copiado da imagem oficial,Instala no contentor as versões de uv.lock,MIT,"Dockerfile; https://docs.astral.sh/uv/",O binário fica na imagem final; a imagem de build multi-stage não é transportada integralmente
 Python,3.12-slim,Imagem base Docker,Runtime da API,PSF License,"Dockerfile; https://docs.python.org/3/license.html",Tag não fixada por digest; distribuição Debian incluída não inventariada pacote a pacote
 PostgreSQL,17-alpine,Imagem Docker,Base de dados local,PostgreSQL License,"compose.yaml; https://www.postgresql.org/about/licence/",Tag minor e digest não fixados; pacotes Alpine da imagem não inventariados individualmente
