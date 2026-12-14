@@ -18,13 +18,22 @@ describe('App com Keycloak', () => {
   })
 
   it('esconde o utilizador simulado, mostra o nome e permite sair', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200 })))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const body = String(input).endsWith('/utilizadores/me')
+          ? { id: 'u5', nome_visivel: 'Edu do Perfil', papeis: [] }
+          : []
+        return new Response(JSON.stringify(body), { status: 200 })
+      }),
+    )
 
     render(<App />)
     await screen.findByText('Ainda não há cursos registados.')
 
     expect(screen.queryByLabelText(/Utilizador simulado/)).not.toBeInTheDocument()
-    expect(screen.getByText('Eduardo Estudante')).toBeInTheDocument()
+    expect(await screen.findByText('Edu do Perfil')).toBeInTheDocument()
+    expect(screen.queryByText('Eduardo Estudante')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Sair' }))
     expect(terminarSessao).toHaveBeenCalled()

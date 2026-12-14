@@ -16,7 +16,7 @@ import { AUTH_MODE, terminarSessao, utilizadorAtual } from '../services/auth/key
 
 type Secao = 'navegar' | 'pesquisar' | 'cursos' | 'topicos' | 'utilizadores' | 'contribuicoes' | 'sugestoes' | 'auditoria' | 'representantes' | 'perfil'
 
-type Sessao = { id: string | null; papeis: Papel[] }
+type Sessao = { id: string | null; nome: string | null; papeis: Papel[] }
 
 const SECOES: { id: Secao; label: string; soAdministrador?: boolean }[] = [
   { id: 'navegar', label: 'Navegar' },
@@ -36,7 +36,7 @@ export function App() {
   // US-075: com Keycloak, a sessão já foi iniciada em main.tsx antes de a App ser desenhada.
   const autenticado = AUTH_MODE === 'keycloak' ? utilizadorAtual() : null
   const userId = autenticado?.id ?? devUserId
-  const [sessao, setSessao] = useState<Sessao>({ id: null, papeis: [] })
+  const [sessao, setSessao] = useState<Sessao>({ id: null, nome: null, papeis: [] })
   const [secao, setSecao] = useState<Secao>('navegar')
 
   // US-009: as permissões mostradas na interface vêm dos papéis guardados no servidor.
@@ -45,10 +45,10 @@ export function App() {
     let active = true
     getUtilizadorAtual()
       .then((utilizador) => {
-        if (active) setSessao({ id: utilizador.id, papeis: utilizador.papeis ?? [] })
+        if (active) setSessao({ id: utilizador.id, nome: utilizador.nome_visivel, papeis: utilizador.papeis ?? [] })
       })
       .catch(() => {
-        if (active) setSessao({ id: null, papeis: [] })
+        if (active) setSessao({ id: null, nome: null, papeis: [] })
       })
     return () => {
       active = false
@@ -71,7 +71,7 @@ export function App() {
         <h1>ApontaUA</h1>
         {autenticado && (
           <div className="session-bar">
-            <span>{autenticado.nome}</span>
+            <span>{sessao.nome ?? autenticado.nome}</span>
             <button type="button" className="button" onClick={() => void terminarSessao()}>
               Sair
             </button>
