@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { NavegacaoPage } from './NavegacaoPage'
@@ -31,11 +32,45 @@ let cursos: Curso[]
 let materiais: MaterialResumo[]
 let pedidos: string[]
 let requisicoes: RequestInit[]
+let corpoPublicacao: FormData | undefined
+let erroPublicacao = false
 
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input)
   pedidos.push(url)
   requisicoes.push(init ?? {})
+  if (url.endsWith('/materiais') && init?.method === 'POST') {
+    corpoPublicacao = init.body as FormData
+    if (erroPublicacao) return json({ detail: 'Formato ou conteúdo inválido.' }, 415)
+    materiais = [
+      {
+        ...MATERIAL,
+        id: 'm2',
+        titulo: String(corpoPublicacao.get('titulo')),
+        descricao: String(corpoPublicacao.get('descricao')),
+        categoria: 'apontamentos',
+        publicado_em: '2026-12-09T10:00:00Z',
+        versao_atual: {
+          numero: 1,
+          ficheiro: {
+            nome_original: 'notas.pdf',
+            tipo: 'application/pdf',
+            tamanho_bytes: 12,
+          },
+        },
+      },
+      ...materiais,
+    ]
+    return json(
+      {
+        id: 'm2',
+        titulo: String(corpoPublicacao.get('titulo')),
+        origem: 'comunidade',
+        publicado_em: '2026-12-09T10:00:00Z',
+      },
+      201,
+    )
+  }
   if (url.endsWith('/cursos')) return json(cursos)
   if (url.endsWith('/anos-letivos'))
     return json([
@@ -50,6 +85,35 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (url.endsWith('/cursos/c1/unidades-curriculares')) return json([IES, PEI])
   if (url.endsWith('/unidades-curriculares/uc1/topicos')) return json([REQUISITOS])
   if (url.endsWith('/materiais?topico_id=t1')) return json(materiais)
+  if (url.endsWith('/materiais/m1/relacionados')) {
+    return json([{
+      id: 'm2',
+      titulo: 'Exercícios relacionados',
+      descricao: 'Exercícios complementares',
+      categoria: 'exercicios',
+      ano_letivo: '2026/2027',
+      uc_id: 'uc1',
+      topico_id: 't2',
+      publicado_em: MATERIAL.publicado_em,
+    }])
+  }
+
+  if (url.endsWith('/materiais/m2/relacionados')) return json([])
+
+  if (url.endsWith('/materiais/m2')) {
+    return json({
+      ...MATERIAL,
+      id: 'm2',
+      titulo: 'Exercícios relacionados',
+      categoria: 'exercicios',
+      topico_id: 't2',
+    })
+  }
+
+  if (url.endsWith('/materiais/m1') && init?.method !== 'PATCH') {
+    return json(MATERIAL)
+  }
+
   if (url.endsWith('/materiais/m1')) {
     if (init?.method === 'PATCH') {
       const updated = JSON.parse(String(init.body)) as Partial<MaterialResumo>
@@ -68,6 +132,8 @@ beforeEach(() => {
   materiais = [MATERIAL]
   pedidos = []
   requisicoes = []
+  corpoPublicacao = undefined
+  erroPublicacao = false
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -218,6 +284,59 @@ describe('NavegacaoPage', () => {
     expect(pedidos.some((url) => url.endsWith('/materiais/m1/pedidos-revisao'))).toBe(true)
   })
 
+  it('publica um ficheiro no tópico atual e atualiza a lista sem campos de autoria', async () => {
+    const user = userEvent.setup()
+    await abrirCurso()
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+
+    const form = screen.getByRole('form')
+    fireEvent.change(within(form).getByLabelText('Título'), { target: { value: 'Resumo publicado' } })
+    fireEvent.change(within(form).getByLabelText('Categoria'), { target: { value: 'apontamentos' } })
+    const file = new window.File(['%PDF-1.7'], 'notas.pdf', { type: 'application/pdf' })
+    const fileInput = within(form).getByLabelText('Ficheiro') as HTMLInputElement
+    await user.upload(fileInput, file)
+    expect(fileInput.files).toHaveLength(1)
+    expect(fileInput.files?.[0].size).toBeGreaterThan(0)
+    fireEvent.submit(form)
+
+    expect(await screen.findByText('“Resumo publicado” foi publicado e já pode ser consultado neste tópico.')).toBeInTheDocument()
+    expect(await screen.findByText('Resumo publicado')).toBeInTheDocument()
+    expect(corpoPublicacao).toBeInstanceOf(FormData)
+    expect(corpoPublicacao?.get('titulo')).toBe('Resumo publicado')
+    expect(corpoPublicacao?.get('uc_id')).toBe('uc1')
+    expect(corpoPublicacao?.get('topico_id')).toBe('t1')
+    expect(corpoPublicacao?.get('ficheiro')).toMatchObject({ name: 'notas.pdf', type: 'application/pdf' })
+    expect([...corpoPublicacao?.keys() ?? []]).not.toEqual(
+      expect.arrayContaining(['autor_id', 'origem', 'estado', 'publicado_em']),
+    )
+
+    const postIndex = requisicoes.findIndex(
+      (request, index) => pedidos[index].endsWith('/materiais') && request.method === 'POST',
+    )
+    expect(postIndex).toBeGreaterThanOrEqual(0)
+    expect(new Headers(requisicoes[postIndex].headers).has('Content-Type')).toBe(false)
+    expect(pedidos.filter((url) => url.endsWith('/materiais?topico_id=t1'))).toHaveLength(2)
+  })
+
+  it('apresenta a rejeição de formato comunicada pela API', async () => {
+    const user = userEvent.setup()
+    erroPublicacao = true
+    await abrirCurso()
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+
+    const form = screen.getByRole('form')
+    fireEvent.change(within(form).getByLabelText('Título'), { target: { value: 'Ficheiro inválido' } })
+    fireEvent.change(within(form).getByLabelText('Categoria'), { target: { value: 'apontamentos' } })
+    const fileInput = within(form).getByLabelText('Ficheiro') as HTMLInputElement
+    await user.upload(fileInput, new window.File(['invalid'], 'notas.pdf', { type: 'application/pdf' }))
+    expect(fileInput.files).toHaveLength(1)
+    fireEvent.submit(form)
+
+    expect(await screen.findByText(/Formato não suportado ou conteúdo incompatível/)).toBeInTheDocument()
+  })
+
   it('mostra um erro quando o servidor falha', async () => {
     fetchMock.mockImplementationOnce(async () => {
       throw new TypeError('offline')
@@ -225,4 +344,56 @@ describe('NavegacaoPage', () => {
     render(<NavegacaoPage />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível contactar o servidor.')
   })
+
+  it('abre materiais relacionados a partir da navegação', async () => {
+    await abrirCurso()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Requisitos/ }),
+    )
+
+    await screen.findByText('Resumo de requisitos')
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ver relacionados' }),
+    )
+
+    const secao = screen.getByRole('region', {
+      name: 'Materiais relacionados',
+    })
+
+    expect(
+      await within(secao).findByRole('heading', {
+        name: 'Detalhes: Resumo de requisitos',
+      }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      await within(secao).findByRole('button', {
+        name: /Exercícios relacionados/,
+      }),
+    )
+
+    expect(
+      await within(secao).findByRole('heading', {
+        name: 'Detalhes: Exercícios relacionados',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      pedidos.some((url) => url.endsWith('/materiais/m2')),
+    ).toBe(true)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ocultar relacionados' }),
+    )
+
+    expect(
+      screen.queryByRole('region', { name: 'Materiais relacionados' }),
+    ).not.toBeInTheDocument()
+  })
+
 })

@@ -16,10 +16,11 @@ from backend.app.modules.materials.models import EstadoMaterial, Material, Versa
 from backend.app.modules.materials.router import get_armazenamento
 from backend.app.modules.review_requests.models import PedidoRevisao
 from backend.tests.apoio import AUTOR, UTILIZADOR_POR_PAPEL
+from backend.tests.apoio_formatos import pdf_valido
 
 # Quem pede a revisão: outra pessoa que não o autor do material.
 OUTRO = UTILIZADOR_POR_PAPEL[Papel.DOCENTE]
-PDF = b"%PDF-1.7\nteste\n"
+PDF = pdf_valido()
 DADOS = {"motivo": "O exemplo do capítulo 2 tem um erro no cálculo."}
 
 

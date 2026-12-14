@@ -15,9 +15,16 @@ from backend.app.api.openapi import (
 )
 from backend.app.core.config import settings
 from backend.app.core.database import get_db_session
-from backend.app.core.permissions import CurrentUser, CurrentUserId, Papel, require_roles
+from backend.app.core.permissions import (
+    CurrentUser,
+    CurrentUserId,
+    Papel,
+    UtilizadorAutenticado,
+    require_roles,
+)
 from backend.app.modules.materials import service
 from backend.app.modules.materials.formats import TIPOS_POR_EXTENSAO
+from backend.app.modules.materials.models import CategoriaMaterial, OrigemMaterial
 from backend.app.modules.materials.schemas import (
     AssociacaoUpdate,
     DownloadRead,
@@ -80,6 +87,10 @@ ERROS = {
         status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
         f"Unsupported file format. Accepted formats: {FORMATOS}.",
     ),
+    service.MarkdownCodificacaoInvalida: (
+        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        "The Markdown file must use UTF-8 encoding.",
+    ),
     service.FicheiroVazio: (status.HTTP_422_UNPROCESSABLE_CONTENT, "The file is empty."),
     service.FicheiroDemasiadoGrande: (
         status.HTTP_413_CONTENT_TOO_LARGE,
@@ -106,7 +117,10 @@ ERROS = {
             "O ficheiro excede o limite configurado.",
             "The file exceeds the maximum size.",
         ),
-        415: error_response("A extensão do ficheiro não é aceite.", "Unsupported file format."),
+        415: error_response(
+            "O formato não é aceite ou a extensão, o conteúdo e o MIME são incompatíveis.",
+            "Unsupported or mismatched file format.",
+        ),
         422: unprocessable_response(
             "Os metadados são inválidos, o ficheiro está vazio ou o tópico não pertence à UC.",
             "The topic does not belong to the selected course unit.",
@@ -275,12 +289,52 @@ async def pesquisar(
     q: Annotated[str, Query(min_length=1, max_length=200)],
     session: Session,
     uc_id: uuid.UUID | None = None,
+    categoria: CategoriaMaterial | None = None,
+    origem: OrigemMaterial | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[MaterialSearchRead]:
     resultados = await service.pesquisar_materiais(
-        session, q, uc_id=uc_id, limit=limit, offset=offset
+        session, q, uc_id=uc_id, categoria=categoria,
+        origem=origem, limit=limit, offset=offset
     )
+
+    return [
+        MaterialSearchRead(
+            id=material.id,
+            titulo=material.titulo,
+            descricao=material.descricao,
+            categoria=material.categoria,
+            origem=material.origem,
+            ano_letivo=material.ano_letivo,
+            uc_id=uc_id,
+            topico_id=material.topico_id,
+            autor_id=material.autor_id,
+            publicado_em=material.publicado_em,
+        )
+        for material, uc_id in resultados
+    ]
+
+
+@router.get(
+    "/{material_id}/relacionados",
+    response_model=list[MaterialSearchRead],
+    dependencies=[Depends(require_roles(*Papel))],
+    summary="Lista materiais relacionados com um material",
+)
+async def listar_relacionados(
+    material_id: uuid.UUID,
+    session: Session,
+) -> list[MaterialSearchRead]:
+    try:
+        resultados = await service.listar_materiais_relacionados(
+            session, material_id
+        )
+    except service.MaterialNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Material not found.",
+        ) from None
 
     return [
         MaterialSearchRead(
@@ -379,15 +433,18 @@ def _para_resumo(publicacao: service.Publicacao, utilizador_id: uuid.UUID) -> Ma
 )
 async def descarregar(
     material_id: uuid.UUID,
+    utilizador: Annotated[UtilizadorAutenticado, Depends(require_roles(*Papel))],
     session: Session,
     armazenamento: Armazenamento,
 ) -> DownloadRead:
     """US-030: descarrega o ficheiro original de um material publicado.
 
-    Ainda sem exigir sessão (critérios 2 e 5): a autenticação não está concluída.
+    Exige um utilizador autenticado com um papel na plataforma (critérios 2 e 5).
     """
     try:
-        download = await service.preparar_download(session, armazenamento, material_id)
+        download = await service.preparar_download(
+            session, armazenamento, material_id, utilizador.id
+        )
     except service.MaterialNaoEncontrado:
         codigo, mensagem = ERROS_ASSOCIACAO[service.MaterialNaoEncontrado]
         raise HTTPException(status_code=codigo, detail=mensagem) from None

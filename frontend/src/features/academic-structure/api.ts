@@ -34,6 +34,7 @@ export type UnidadeCurricular = {
   id: string
   codigo: string
   nome: string
+  curso_id?: string | null
 }
 
 export function listUnidadesCurriculares(): Promise<UnidadeCurricular[]> {

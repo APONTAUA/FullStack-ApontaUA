@@ -47,13 +47,26 @@ describe('BotaoDescarregar', () => {
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/materiais\/m1\/download$/)
   })
 
+  it.each([
+    [401, 'Missing X-Dev-User-Id header (development only).', 'Tens de iniciar sessão para descarregar materiais.'],
+    [403, 'The account is suspended.', 'Não tens permissão para descarregar este material.'],
+  ])('avisa quando o pedido é recusado com %i', async (status, detail, mensagem) => {
+    resposta = json({ detail }, status)
+    const abrir = vi.spyOn(api, 'abrirDownload').mockImplementation(() => {})
+
+    fireEvent.click(renderBotao())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(mensagem)
+    expect(abrir).not.toHaveBeenCalled()
+  })
+
   it('avisa quando o ficheiro já não está disponível', async () => {
     resposta = json({ detail: 'The file for this material is not available.' }, 404)
     const abrir = vi.spyOn(api, 'abrirDownload').mockImplementation(() => {})
 
     fireEvent.click(renderBotao())
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Este ficheiro já não está disponível.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Este material ou o seu ficheiro já não está disponível.')
     expect(abrir).not.toHaveBeenCalled()
   })
 
@@ -63,6 +76,6 @@ describe('BotaoDescarregar', () => {
 
     fireEvent.click(renderBotao())
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('O armazenamento de ficheiros está indisponível.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('O armazenamento de ficheiros está temporariamente indisponível. Tenta mais tarde.')
   })
 })
