@@ -290,13 +290,22 @@ async def pesquisar(
     session: Session,
     uc_id: uuid.UUID | None = None,
     categoria: CategoriaMaterial | None = None,
+    ano_letivo: Annotated[str | None, Query(pattern=r"^\d{4}/\d{4}$")] = None,
     origem: OrigemMaterial | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[MaterialSearchRead]:
+    if ano_letivo is not None:
+        ano_inicio, ano_fim = map(int, ano_letivo.split("/"))
+        if ano_fim != ano_inicio + 1:
+            raise HTTPException(
+                status_code=422,
+                detail="O ano letivo deve ter anos consecutivos.",
+            )
+
     resultados = await service.pesquisar_materiais(
         session, q, uc_id=uc_id, categoria=categoria,
-        origem=origem, limit=limit, offset=offset
+        ano_letivo=ano_letivo, origem=origem, limit=limit, offset=offset
     )
 
     return [
