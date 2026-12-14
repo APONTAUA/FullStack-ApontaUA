@@ -149,8 +149,8 @@ function percurso(): string[] {
     .map((item) => item.textContent ?? '')
 }
 
-async function abrirCurso() {
-  render(<NavegacaoPage />)
+async function abrirCurso(canImportElearning = false) {
+  render(<NavegacaoPage canImportElearning={canImportElearning} />)
   fireEvent.click(await screen.findByRole('button', { name: /Engenharia Informática/ }))
   await screen.findByRole('button', { name: /Engenharia de Software/ })
 }
@@ -165,7 +165,37 @@ describe('NavegacaoPage', () => {
     expect(await screen.findByText('Resumo de requisitos')).toBeInTheDocument()
     expect(screen.getByText(/Apontamentos · 2026\/2027/)).toBeInTheDocument()
     expect(screen.getByText(/versão 2 \(resumo\.pdf\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Importar material do eLearning' })).not.toBeInTheDocument()
     expect(percurso()).toEqual(['Cursos', 'Engenharia Informática', 'Projeto em Engenharia Informática', 'Requisitos'])
+  })
+
+  it('mostra importação eLearning apenas quando a sessão tem permissão', async () => {
+    await abrirCurso(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+
+    expect(
+      await screen.findByRole('form', { name: 'Importar material do eLearning' }),
+    ).toBeInTheDocument()
+  })
+
+  it('identifica a origem eLearning nos materiais do tópico', async () => {
+    materiais = [
+      {
+        ...MATERIAL,
+        id: 'm-elearning',
+        titulo: 'Importado do eLearning',
+        origem: 'elearning',
+      },
+    ]
+    await abrirCurso()
+
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+
+    expect(await screen.findByText('Importado do eLearning')).toBeInTheDocument()
+    expect(screen.getByText(/Origem eLearning/)).toBeInTheDocument()
   })
 
   it('filtra as unidades curriculares por ano letivo e semestre', async () => {

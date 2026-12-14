@@ -52,6 +52,9 @@ export function App() {
   }, [devUserId])
 
   const canManage = sessao.papeis.includes('administrador')
+  const canImportElearning = sessao.papeis.some((papel) =>
+    ['administrador', 'representante'].includes(papel),
+  )
   const secoes = SECOES.filter((item) => !item.soAdministrador || canManage)
   const secaoAtual = secoes.some((item) => item.id === secao) ? secao : 'navegar'
 
@@ -98,7 +101,9 @@ export function App() {
       </nav>
 
       {/* A key obriga a recarregar os dados quando muda o utilizador ou os seus papéis. */}
-      {secaoAtual === 'navegar' && <NavegacaoPage key={devUserId} />}
+      {secaoAtual === 'navegar' && (
+        <NavegacaoPage key={devUserId} canImportElearning={canImportElearning} />
+      )}
       {secaoAtual === 'pesquisar' && <PesquisaPage key={devUserId} />}
       {secaoAtual === 'cursos' && <CursosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}
       {secaoAtual === 'topicos' && <TopicosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}

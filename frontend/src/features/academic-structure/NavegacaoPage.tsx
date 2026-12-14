@@ -98,7 +98,7 @@ function Estado({ carregamento, aCarregar, vazio }: { carregamento: Carregamento
 }
 
 /** US-021 — navegação curso → unidade curricular → tópico → notas de estudo (RN-031, RN-034). */
-export function NavegacaoPage() {
+export function NavegacaoPage({ canImportElearning = false }: { canImportElearning?: boolean }) {
   const [curso, setCurso] = useState<Curso | null>(null)
   const [anoId, setAnoId] = useState('')
   const [semestreId, setSemestreId] = useState('')
@@ -328,6 +328,7 @@ export function NavegacaoPage() {
                   {material.descricao && <p>{material.descricao}</p>}
                   <p className="material-meta">
                     {CATEGORIAS[material.categoria] ?? material.categoria}
+                    {material.origem === 'elearning' && ' · Origem eLearning'}
                     {material.ano_letivo && ` · ${material.ano_letivo}`} · publicado a{' '}
                     {formatarData(material.publicado_em)} · versão {material.versao_atual.numero} (
                     {material.versao_atual.ficheiro.nome_original})
@@ -390,6 +391,15 @@ export function NavegacaoPage() {
             topicoId={topico.id}
             onPublished={() => setRefreshMateriais((version) => version + 1)}
           />
+          {canImportElearning && (
+            <PublicarMaterialForm
+              key={`elearning-${topico.id}`}
+              ucId={topico.uc_id}
+              topicoId={topico.id}
+              origem="elearning"
+              onPublished={() => setRefreshMateriais((version) => version + 1)}
+            />
+          )}
         </section>
       )}
     </section>

@@ -73,6 +73,12 @@ e o ficheiro em `ficheiro`. Aceita PDF, MD, DOC/DOCX, XLS/XLSX, PPT/PPTX, JPEG e
 `MAX_UPLOAD_SIZE_MB`. O ficheiro vai para o MinIO e a publicação cria o material e a sua
 versão 1.
 
+`POST /api/v1/materiais/importacao-elearning` usa os mesmos campos, validação de formato e
+armazenamento para uma importação manual. Só administradores ou representantes com âmbito na
+unidade curricular podem importar. O backend grava a origem como `elearning`; o material não é
+registado como publicação da comunidade. Esta rota não sincroniza nem consulta diretamente o
+serviço eLearning.
+
 `PATCH /api/v1/materiais/{id}/associacao` muda a UC e o tópico de um material
 (`{"uc_id": ..., "topico_id": ...}`), com as mesmas validações da publicação. Só o autor
 ou um administrador o podem fazer; as versões e o ficheiro não mudam.
