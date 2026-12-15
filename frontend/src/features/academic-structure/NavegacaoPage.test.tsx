@@ -4,14 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { NavegacaoPage } from './NavegacaoPage'
 import type { Curso, MaterialResumo, Topico, UnidadeCurricular } from './api'
+import type { Ambito } from '../representantes/api'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
 const LEI: Curso = { id: 'c1', codigo: '8295', nome: 'Engenharia Informática' }
-const PEI: UnidadeCurricular = { id: 'uc1', codigo: '40337', nome: 'Projeto em Engenharia Informática' }
-const IES: UnidadeCurricular = { id: 'uc2', codigo: '40384', nome: 'Engenharia de Software' }
+const PEI: UnidadeCurricular = { id: 'uc1', codigo: '40337', nome: 'Projeto em Engenharia Informática', curso_id: 'c1' }
+const IES: UnidadeCurricular = { id: 'uc2', codigo: '40384', nome: 'Engenharia de Software', curso_id: 'c1' }
 const REQUISITOS: Topico = { id: 't1', uc_id: 'uc1', nome: 'Requisitos', descricao: 'Levantamento', ordem: 0 }
 const MATERIAL: MaterialResumo = {
   id: 'm1',
@@ -29,6 +30,7 @@ const MATERIAL: MaterialResumo = {
 }
 
 let cursos: Curso[]
+let ambitos: Ambito[]
 let materiais: MaterialResumo[]
 let pedidos: string[]
 let requisicoes: RequestInit[]
@@ -72,6 +74,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
     )
   }
   if (url.endsWith('/cursos')) return json(cursos)
+  if (url.endsWith('/representantes/me')) return json(ambitos)
   if (url.endsWith('/anos-letivos'))
     return json([
       { id: 'a1', ano_inicio: 2026, ano_fim: 2027 },
@@ -129,6 +132,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
 
 beforeEach(() => {
   cursos = [LEI]
+  ambitos = []
   materiais = [MATERIAL]
   pedidos = []
   requisicoes = []
@@ -170,6 +174,46 @@ describe('NavegacaoPage', () => {
   })
 
   it('mostra importação eLearning apenas quando a sessão tem permissão', async () => {
+    ambitos = [{
+      id: 'scope-uc1',
+      curso: null,
+      unidade_curricular: { id: PEI.id, codigo: PEI.codigo, nome: PEI.nome },
+      atribuido_em: '',
+    }]
+    await abrirCurso(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+
+    expect(
+      await screen.findByRole('form', { name: 'Importar material do eLearning' }),
+    ).toBeInTheDocument()
+  })
+
+  it('não mostra importação eLearning numa UC fora do âmbito do representante', async () => {
+    ambitos = [{
+      id: 'scope-uc2',
+      curso: null,
+      unidade_curricular: { id: IES.id, codigo: IES.codigo, nome: IES.nome },
+      atribuido_em: '',
+    }]
+    await abrirCurso(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+
+    expect(
+      screen.queryByRole('form', { name: 'Importar material do eLearning' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('mostra importação eLearning numa UC abrangida pelo âmbito do curso', async () => {
+    ambitos = [{
+      id: 'scope-course',
+      curso: { id: LEI.id, codigo: LEI.codigo, nome: LEI.nome },
+      unidade_curricular: null,
+      atribuido_em: '',
+    }]
     await abrirCurso(true)
 
     fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))

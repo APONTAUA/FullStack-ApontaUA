@@ -22,6 +22,7 @@ import { SugerirAlteracao } from '../suggestions/SugerirAlteracao'
 import { PedirRevisao } from '../review-requests/PedirRevisao'
 import { EditarMetadadosMaterialForm } from '../materiais/EditarMetadadosMaterialForm'
 import type { CategoriaMaterial } from '../materiais/api'
+import { abrangeUc, listMeusAmbitos, type Ambito } from '../representantes/api'
 
 type Carregamento<T> = { data: T; loading: boolean; error: string | null }
 
@@ -98,7 +99,13 @@ function Estado({ carregamento, aCarregar, vazio }: { carregamento: Carregamento
 }
 
 /** US-021 — navegação curso → unidade curricular → tópico → notas de estudo (RN-031, RN-034). */
-export function NavegacaoPage({ canImportElearning = false }: { canImportElearning?: boolean }) {
+export function NavegacaoPage({
+  canImportElearning = false,
+  canManage = false,
+}: {
+  canImportElearning?: boolean
+  canManage?: boolean
+}) {
   const [curso, setCurso] = useState<Curso | null>(null)
   const [anoId, setAnoId] = useState('')
   const [semestreId, setSemestreId] = useState('')
@@ -119,6 +126,17 @@ export function NavegacaoPage({ canImportElearning = false }: { canImportElearni
   const materiais = useCarregar<MaterialResumo>(
     topico ? `${topico.id}:${refreshMateriais}` : null,
     () => listMateriaisDoTopico(topico!.id),
+  )
+  const ambitosImportacao = useCarregar<Ambito>(
+    canImportElearning && !canManage ? 'ambitos-importacao' : null,
+    listMeusAmbitos,
+  )
+  const podeImportarNesteTopico = canManage || (
+    canImportElearning &&
+    !ambitosImportacao.loading &&
+    !ambitosImportacao.error &&
+    uc !== null &&
+    abrangeUc(ambitosImportacao.data, uc)
   )
 
   function irParaCursos() {
@@ -391,7 +409,7 @@ export function NavegacaoPage({ canImportElearning = false }: { canImportElearni
             topicoId={topico.id}
             onPublished={() => setRefreshMateriais((version) => version + 1)}
           />
-          {canImportElearning && (
+          {podeImportarNesteTopico && (
             <PublicarMaterialForm
               key={`elearning-${topico.id}`}
               ucId={topico.uc_id}

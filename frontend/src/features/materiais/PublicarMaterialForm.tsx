@@ -126,7 +126,7 @@ export function PublicarMaterialForm({
       <p className="form-hint">
         O material fica associado à unidade curricular e ao tópico selecionados. O autor e a data
         são atribuídos pelo servidor.
-        {importing && ' A origem será registada como eLearning, sem publicação comunitária.'}
+        {importing && ' A origem será registada como eLearning; não conta como publicação da comunidade.'}
       </p>
       <form
         ref={formRef}

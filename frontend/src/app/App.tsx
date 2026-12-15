@@ -102,7 +102,11 @@ export function App() {
 
       {/* A key obriga a recarregar os dados quando muda o utilizador ou os seus papéis. */}
       {secaoAtual === 'navegar' && (
-        <NavegacaoPage key={devUserId} canImportElearning={canImportElearning} />
+        <NavegacaoPage
+          key={devUserId}
+          canImportElearning={canImportElearning}
+          canManage={canManage}
+        />
       )}
       {secaoAtual === 'pesquisar' && <PesquisaPage key={devUserId} />}
       {secaoAtual === 'cursos' && <CursosAdminPage key={`${devUserId}-${canManage}`} canManage={canManage} />}

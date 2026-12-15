@@ -11,6 +11,7 @@ from fastapi import UploadFile
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.permissions import Papel, UtilizadorAutenticado
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
 from backend.app.modules.materials.formats import (
@@ -26,6 +27,7 @@ from backend.app.modules.materials.models import (
     VersaoMaterial,
 )
 from backend.app.modules.materials.schemas import AssociacaoUpdate, MaterialCreate, MaterialUpdate
+from backend.app.modules.representantes.ambito import pode_gerir_uc
 from backend.app.modules.storage.models import StoredFile
 
 logger = logging.getLogger(__name__)
@@ -282,23 +284,40 @@ async def alterar_associacao(
     session: AsyncSession,
     material_id: uuid.UUID,
     dados: AssociacaoUpdate,
-    utilizador_id: uuid.UUID,
-    *,
-    e_administrador: bool,
+    utilizador: UtilizadorAutenticado,
 ) -> Publicacao:
     """Muda a UC e o tópico de um material, mantendo as associações válidas (US-020, critério 6).
 
-    Só o autor ou um administrador podem mudar a associação. As versões e o ficheiro não mudam.
+    Para materiais da comunidade, só o autor ou um administrador podem mudar a associação.
+    Materiais eLearning só podem ser movidos por administradores ou por representantes com
+    âmbito tanto na UC atual como na UC de destino. As versões e o ficheiro não mudam.
     """
     material = await session.get(Material, material_id)
     if material is None:
         raise MaterialNaoEncontrado
     if material.estado == EstadoMaterial.REMOVIDO:
         raise MaterialRemovido
-    if not e_administrador and material.autor_id != utilizador_id:
-        raise SemPermissao
+    e_administrador = utilizador.tem_papel(Papel.ADMINISTRADOR)
+    if material.origem == OrigemMaterial.ELEARNING:
+        topico_atual = await session.get(Topico, material.topico_id)
+        if topico_atual is None:
+            raise MaterialNaoEncontrado
+        if not e_administrador:
+            if not utilizador.tem_papel(Papel.REPRESENTANTE):
+                raise SemPermissao
+            ambito_atual = await pode_gerir_uc(session, utilizador, topico_atual.uc_id)
+            if ambito_atual is not True:
+                raise SemPermissao
+        await _validar_associacao(session, dados.uc_id, dados.topico_id)
+        if not e_administrador:
+            ambito_destino = await pode_gerir_uc(session, utilizador, dados.uc_id)
+            if ambito_destino is not True:
+                raise SemPermissao
+    else:
+        if not e_administrador and material.autor_id != utilizador.id:
+            raise SemPermissao
+        await _validar_associacao(session, dados.uc_id, dados.topico_id)
 
-    await _validar_associacao(session, dados.uc_id, dados.topico_id)
     material.topico_id = dados.topico_id
     await session.commit()
     await session.refresh(material)
