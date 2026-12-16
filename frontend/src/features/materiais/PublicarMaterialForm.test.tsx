@@ -54,12 +54,42 @@ describe('PublicarMaterialForm', () => {
 
   it.each([LIMITE - 1, LIMITE])('permite submeter um ficheiro de %i bytes', async (size) => {
     const { form, onPublished } = preparar()
-    const fetchMock = vi.fn().mockResolvedValue(resposta())
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(resposta()),
+    )
     vi.stubGlobal('fetch', fetchMock)
     selecionar(size)
     fireEvent.submit(form)
     expect(await screen.findByRole('status')).toHaveTextContent('foi publicado')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(onPublished).toHaveBeenCalledTimes(1)
+  })
+
+  it('importa eLearning por uma operação separada da publicação comunitária', async () => {
+    const onPublished = vi.fn()
+    render(
+      <PublicarMaterialForm
+        ucId="uc-1"
+        topicoId="topic-1"
+        origem="elearning"
+        onPublished={onPublished}
+      />,
+    )
+    const fetchMock = vi.fn().mockResolvedValue(resposta())
+    vi.stubGlobal('fetch', fetchMock)
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Material importado' } })
+    fireEvent.change(screen.getByLabelText('Categoria'), { target: { value: 'apontamentos' } })
+    selecionar(10)
+    fireEvent.submit(screen.getByRole('form', { name: 'Importar material do eLearning' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('foi importado do eLearning')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/materiais/importacao-elearning')
+    const request = fetchMock.mock.calls[0][1]!
+    expect(request.method).toBe('POST')
+    expect(request.body).toBeInstanceOf(FormData)
+    expect((request.body as FormData).get('uc_id')).toBe('uc-1')
+    expect((request.body as FormData).get('topico_id')).toBe('topic-1')
     expect(onPublished).toHaveBeenCalledTimes(1)
   })
 

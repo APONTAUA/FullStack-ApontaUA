@@ -1,7 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react'
 
 import { ApiError } from '../../services/api/client'
-import { publicarMaterial, type CategoriaMaterial } from './api'
+import {
+  importarMaterialElearning,
+  publicarMaterial,
+  type CategoriaMaterial,
+} from './api'
 
 const CATEGORIAS: { value: CategoriaMaterial; label: string }[] = [
   { value: 'apontamentos', label: 'Apontamentos' },
@@ -27,10 +31,13 @@ function isFile(value: FormDataEntryValue | null): value is File {
   )
 }
 
-function mensagemErro(error: unknown): string {
+function mensagemErro(error: unknown, importing: boolean): string {
   if (error instanceof ApiError) {
-    if (error.status === 401) return 'Inicia sessão para publicar um material.'
-    if (error.status === 403) return 'Não tens permissão para publicar materiais.'
+    if (error.status === 401) return 'Inicia sessão para continuar.'
+    if (error.status === 403)
+      return importing
+        ? 'Não tens permissão para importar materiais nesta unidade curricular.'
+        : 'Não tens permissão para publicar materiais.'
     if (error.status === 404) return 'A unidade curricular, o tópico ou o ano letivo já não existe.'
     if (error.status === 413) return 'O ficheiro excede o tamanho máximo permitido.'
     if (error.status === 415) return 'Formato não suportado ou conteúdo incompatível com a extensão. Escolhe PDF, Markdown, Word, Excel, PowerPoint, JPEG ou PNG.'
@@ -44,11 +51,14 @@ export function PublicarMaterialForm({
   ucId,
   topicoId,
   onPublished,
+  origem = 'comunidade',
 }: {
   ucId: string
   topicoId: string
   onPublished: () => void
+  origem?: 'comunidade' | 'elearning'
 }) {
+  const importing = origem === 'elearning'
   const formRef = useRef<HTMLFormElement>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -66,7 +76,7 @@ export function PublicarMaterialForm({
     const inputFicheiro = event.currentTarget.elements.namedItem('ficheiro') as HTMLInputElement | null
     const ficheiro = inputFicheiro?.files?.[0] ?? null
     if (!isFile(ficheiro) || ficheiro.size === 0) {
-      setError('Seleciona um ficheiro não vazio para publicar.')
+      setError(`Seleciona um ficheiro não vazio para ${importing ? 'importar' : 'publicar'}.`)
       setSubmitting(false)
       return
     }
@@ -77,7 +87,8 @@ export function PublicarMaterialForm({
     }
 
     try {
-      const material = await publicarMaterial({
+      const enviar = importing ? importarMaterialElearning : publicarMaterial
+      const material = await enviar({
         titulo: String(values.get('titulo') ?? '').trim(),
         descricao: String(values.get('descricao') ?? '').trim() || null,
         categoria: String(values.get('categoria')) as CategoriaMaterial,
@@ -87,30 +98,39 @@ export function PublicarMaterialForm({
         ficheiro,
       })
       formRef.current?.reset()
-      setSuccess(`“${material.titulo}” foi publicado e já pode ser consultado neste tópico.`)
+      setSuccess(
+        importing
+          ? `“${material.titulo}” foi importado do eLearning e já pode ser consultado neste tópico.`
+          : `“${material.titulo}” foi publicado e já pode ser consultado neste tópico.`,
+      )
       onPublished()
     } catch (requestError) {
-      setError(mensagemErro(requestError))
+      setError(mensagemErro(requestError, importing))
       if (requestError instanceof ApiError && requestError.status === 413) {
-        setFileError(mensagemErro(requestError))
+        setFileError(mensagemErro(requestError, importing))
       }
     } finally {
       setSubmitting(false)
     }
   }
 
-  const prefix = `publicar-material-${topicoId}`
+  const prefix = `${importing ? 'importar-elearning' : 'publicar-material'}-${topicoId}`
+  const submitLabel = importing ? 'Importar material' : 'Publicar material'
+  const submittingLabel = importing ? 'A importar…' : 'A publicar…'
 
   return (
     <section aria-labelledby={`${prefix}-titulo`} className="subsection">
-      <h4 id={`${prefix}-titulo`}>Publicar material neste tópico</h4>
+      <h4 id={`${prefix}-titulo`}>
+        {importing ? 'Importar material do eLearning neste tópico' : 'Publicar material neste tópico'}
+      </h4>
       <p className="form-hint">
         O material fica associado à unidade curricular e ao tópico selecionados. O autor e a data
         são atribuídos pelo servidor.
+        {importing && ' A origem será registada como eLearning; não conta como publicação da comunidade.'}
       </p>
       <form
         ref={formRef}
-        aria-label="Publicar material"
+        aria-label={importing ? 'Importar material do eLearning' : 'Publicar material'}
         className="curso-form material-publication-form"
         onSubmit={(e) => void submit(e)}
       >
@@ -173,7 +193,7 @@ export function PublicarMaterialForm({
         </div>
         <div className="form-actions">
           <button type="submit" className="button button-primary" disabled={submitting}>
-            {submitting ? 'A publicar…' : 'Publicar material'}
+            {submitting ? submittingLabel : submitLabel}
           </button>
         </div>
       </form>

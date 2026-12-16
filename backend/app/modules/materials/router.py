@@ -38,6 +38,7 @@ from backend.app.modules.materials.schemas import (
     VersaoRead,
     VersaoResumoRead,
 )
+from backend.app.modules.representantes.ambito import GestorAcademico, exigir_uc
 from backend.app.modules.storage.service import ObjectStorage
 from backend.app.modules.suggestions.regras import pode_sugerir
 
@@ -149,6 +150,60 @@ async def publicar(
     return _para_leitura(publicacao)
 
 
+@router.post(
+    "/importacao-elearning",
+    response_model=MaterialRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Importa manualmente um material do eLearning",
+    description=(
+        "Requer administrador ou representante com âmbito sobre a unidade curricular. "
+        "Recebe metadados e ficheiro em multipart/form-data, valida as associações académicas "
+        "e os formatos suportados, preserva o ficheiro original e regista a origem eLearning. "
+        "Esta operação não publica o material como contribuição da comunidade."
+    ),
+    responses={
+        403: error_response(
+            "O utilizador não tem permissão ou o âmbito não inclui a unidade curricular.",
+            "The user is not authorized for this course unit.",
+        ),
+        404: NOT_FOUND_RESPONSE,
+        413: error_response(
+            "O ficheiro excede o limite configurado.",
+            "The file exceeds the maximum size.",
+        ),
+        415: error_response(
+            "O formato não é aceite ou a extensão, o conteúdo e o MIME são incompatíveis.",
+            "Unsupported or mismatched file format.",
+        ),
+        422: unprocessable_response(
+            "Os metadados são inválidos, o ficheiro está vazio ou o tópico não pertence à UC.",
+            "The topic does not belong to the selected course unit.",
+        ),
+    },
+)
+async def importar_elearning(
+    formulario: Annotated[PublicacaoForm, Form(media_type="multipart/form-data")],
+    utilizador: GestorAcademico,
+    session: Session,
+    armazenamento: Armazenamento,
+) -> MaterialRead:
+    await exigir_uc(session, utilizador, formulario.uc_id)
+    try:
+        publicacao = await service.importar_material_elearning(
+            session,
+            armazenamento,
+            MaterialCreate.model_validate(formulario.model_dump(exclude={"ficheiro"})),
+            utilizador.id,
+            formulario.ficheiro,
+            max_bytes=settings.max_upload_size_mb * 1024 * 1024,
+        )
+    except tuple(ERROS) as erro:
+        codigo, mensagem = ERROS[type(erro)]
+        raise HTTPException(status_code=codigo, detail=mensagem) from None
+
+    return _para_leitura(publicacao)
+
+
 def _para_leitura(publicacao: service.Publicacao) -> MaterialRead:
     material, versao, guardado = publicacao.material, publicacao.versao, publicacao.ficheiro
     return MaterialRead(
@@ -242,14 +297,15 @@ async def atualizar_metadados(
     response_model=MaterialRead,
     summary="Muda a unidade curricular e o tópico de um material",
     description=(
-        "O autor ou um administrador pode alterar a associação. O tópico tem de pertencer à UC "
-        "indicada; "
+        "Para materiais da comunidade, o autor ou um administrador pode alterar a associação. "
+        "Para materiais eLearning, só administradores ou representantes com âmbito na UC atual "
+        "e na UC de destino podem fazê-lo. O tópico tem de pertencer à UC indicada; "
         "o ficheiro e as versões existentes não são alterados."
     ),
     responses={
         403: error_response(
-            "Apenas o autor ou administrador pode alterar a associação.",
-            "Only the author or an administrator can change this material.",
+            "O utilizador não tem autorização para alterar esta associação.",
+            "The user is not authorized to change this material association.",
         ),
         404: NOT_FOUND_RESPONSE,
         409: error_response("O material foi removido.", "The material has been removed."),
@@ -270,8 +326,7 @@ async def alterar_associacao(
             session,
             material_id,
             dados,
-            utilizador.id,
-            e_administrador=utilizador.tem_papel(Papel.ADMINISTRADOR),
+            utilizador,
         )
     except tuple(ERROS_ASSOCIACAO) as erro:
         codigo, mensagem = ERROS_ASSOCIACAO[type(erro)]

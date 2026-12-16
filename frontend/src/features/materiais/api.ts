@@ -67,8 +67,7 @@ export function atualizarMaterial(
   })
 }
 
-/** US-022/US-024 — publica metadados e o ficheiro original em multipart/form-data. */
-export function publicarMaterial(input: PublicacaoMaterial): Promise<MaterialPublicado> {
+function dadosMultipart(input: PublicacaoMaterial): FormData {
   const form = new FormData()
   form.set('titulo', input.titulo)
   form.set('descricao', input.descricao ?? '')
@@ -77,8 +76,23 @@ export function publicarMaterial(input: PublicacaoMaterial): Promise<MaterialPub
   form.set('topico_id', input.topico_id)
   form.set('ano_letivo', input.ano_letivo ?? '')
   form.set('ficheiro', input.ficheiro)
+  return form
+}
 
-  return apiRequest<MaterialPublicado>('/materiais', { method: 'POST', body: form })
+/** US-022/US-024 — publica metadados e o ficheiro original em multipart/form-data. */
+export function publicarMaterial(input: PublicacaoMaterial): Promise<MaterialPublicado> {
+  return apiRequest<MaterialPublicado>('/materiais', {
+    method: 'POST',
+    body: dadosMultipart(input),
+  })
+}
+
+/** US-025 — importa manualmente um material e regista a origem como eLearning. */
+export function importarMaterialElearning(input: PublicacaoMaterial): Promise<MaterialPublicado> {
+  return apiRequest<MaterialPublicado>('/materiais/importacao-elearning', {
+    method: 'POST',
+    body: dadosMultipart(input),
+  })
 }
 
 

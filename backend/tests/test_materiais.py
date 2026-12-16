@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.core.config import settings
 from backend.app.core.database import get_db_session
+from backend.app.core.papeis import Papel
 from backend.app.main import app
-from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
+from backend.app.modules.academic.models import AnoLetivo, Curso, UnidadeCurricular
 from backend.app.modules.academic.topicos.models import Topico
 from backend.app.modules.materials import service
 from backend.app.modules.materials.models import (
@@ -26,8 +27,10 @@ from backend.app.modules.materials.models import (
     VersaoMaterial,
 )
 from backend.app.modules.materials.router import get_armazenamento
+from backend.app.modules.representantes.models import AmbitoRepresentante
 from backend.app.modules.storage.models import StoredFile
-from backend.tests.apoio import AUTOR, como
+from backend.app.modules.utilizadores.models import AtribuicaoPapel
+from backend.tests.apoio import AUTOR, UTILIZADOR_POR_PAPEL, como
 from backend.tests.apoio_formatos import formatos_validos, pdf_com_prefixo, pdf_valido
 
 URL = "/api/v1/materiais"
@@ -84,7 +87,10 @@ def storage() -> FakeStorage:
 @pytest.fixture
 async def estrutura(session_factory: async_sessionmaker[AsyncSession]) -> dict[str, uuid.UUID]:
     async with session_factory() as session:
-        uc = UnidadeCurricular(codigo="40337", nome="PEI")
+        curso = Curso(codigo="LEI", nome="Engenharia Informática")
+        session.add(curso)
+        await session.flush()
+        uc = UnidadeCurricular(codigo="40337", nome="PEI", curso_id=curso.id)
         outra = UnidadeCurricular(codigo="40338", nome="Outra")
         session.add_all([uc, outra])
         await session.flush()
@@ -97,6 +103,7 @@ async def estrutura(session_factory: async_sessionmaker[AsyncSession]) -> dict[s
             "topico": topico.id,
             "outra_uc": outra.id,
             "topico_outra": topico_outra.id,
+            "curso": curso.id,
         }
 
 
@@ -121,6 +128,15 @@ async def publicar(client: AsyncClient, estrutura, *, h=None, files=None, **extr
         data=form(estrutura, **extra),
         files=files or ficheiro(),
         headers=headers() if h is None else h,
+    )
+
+
+async def importar_elearning(client: AsyncClient, estrutura, *, h=None, files=None, **extra):
+    return await client.post(
+        f"{URL}/importacao-elearning",
+        data=form(estrutura, **extra),
+        files=files or ficheiro(),
+        headers=headers("representante") if h is None else h,
     )
 
 
@@ -183,6 +199,379 @@ async def test_publica_material(
         guardado = await session.get(StoredFile, versao_db.ficheiro_id)
         assert guardado.object_key == key
         assert versao_db.material_id == material.id
+
+
+async def test_importa_material_elearning_no_ambito_do_representante(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["uc"],
+            )
+        )
+        await session.commit()
+
+    response = await importar_elearning(client, estrutura)
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["origem"] == "elearning"
+    assert body["autor_id"] == str(representante_id)
+    assert body["uc_id"] == str(estrutura["uc"])
+    assert body["topico_id"] == str(estrutura["topico"])
+    assert body["estado"] == "publicado"
+    assert body["versao_atual"]["ficheiro"]["sha256"] == hashlib.sha256(PDF).hexdigest()
+    [(object_key, upload)] = storage.uploads.items()
+    assert object_key.startswith(f"materials/{body['id']}/v1/")
+    assert upload["data"] == PDF
+
+    async with session_factory() as session:
+        material = await session.get(Material, uuid.UUID(body["id"]))
+        assert material is not None
+        assert material.origem == OrigemMaterial.ELEARNING
+        assert material.autor_id == representante_id
+
+
+async def test_representante_de_curso_pode_importar_para_uc_do_curso(
+    client: AsyncClient, storage: FakeStorage, estrutura, session_factory
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                curso_id=estrutura["curso"],
+            )
+        )
+        await session.commit()
+
+    response = await importar_elearning(client, estrutura)
+
+    assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize(
+    ("ficheiro_teste", "codigo"),
+    [
+        (ficheiro("notas.txt", PDF, "text/plain"), 415),
+        (ficheiro(conteudo=b""), 422),
+    ],
+)
+async def test_importacao_elearning_rejeita_ficheiro_invalido_ou_vazio(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+    ficheiro_teste,
+    codigo: int,
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["uc"],
+            )
+        )
+        await session.commit()
+    response = await importar_elearning(
+        client, estrutura, h=headers("representante"), files=ficheiro_teste
+    )
+    assert response.status_code == codigo
+    assert storage.uploads == {}
+
+
+async def test_importacao_elearning_rejeita_ficheiro_demasiado_grande(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["uc"],
+            )
+        )
+        await session.commit()
+    monkeypatch.setattr(settings, "max_upload_size_mb", 1)
+
+    response = await importar_elearning(
+        client, estrutura, files=ficheiro(conteudo=b"x" * (1024 * 1024 + 1))
+    )
+
+    assert response.status_code == 413
+    assert storage.uploads == {}
+
+
+async def test_representante_so_move_material_elearning_com_ambito_atual_e_destino(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["uc"],
+            )
+        )
+        await session.commit()
+    imported = await importar_elearning(client, estrutura)
+    assert imported.status_code == 201, imported.text
+
+    response = await client.patch(
+        associacao_url(imported.json()),
+        json={
+            "uc_id": str(estrutura["outra_uc"]),
+            "topico_id": str(estrutura["topico_outra"]),
+        },
+        headers=headers("representante"),
+    )
+
+    assert response.status_code == 403
+    async with session_factory() as session:
+        material = await session.get(Material, uuid.UUID(imported.json()["id"]))
+        assert material.topico_id == estrutura["topico"]
+
+
+async def test_representante_precisa_de_ambito_na_uc_atual(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["uc"],
+            )
+        )
+        await session.commit()
+    imported = await importar_elearning(client, estrutura)
+    assert imported.status_code == 201, imported.text
+    async with session_factory() as session:
+        ambito_atual = await session.scalar(
+            select(AmbitoRepresentante).where(
+                AmbitoRepresentante.utilizador_id == representante_id,
+                AmbitoRepresentante.unidade_curricular_id == estrutura["uc"],
+            )
+        )
+        await session.delete(ambito_atual)
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["outra_uc"],
+            )
+        )
+        await session.commit()
+
+    response = await client.patch(
+        associacao_url(imported.json()),
+        json={
+            "uc_id": str(estrutura["outra_uc"]),
+            "topico_id": str(estrutura["topico_outra"]),
+        },
+        headers=headers("representante"),
+    )
+
+    assert response.status_code == 403
+
+
+async def test_representante_com_ambito_em_ambas_as_ucs_pode_mover_material_elearning(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add_all(
+            [
+                AmbitoRepresentante(
+                    utilizador_id=representante_id,
+                    unidade_curricular_id=estrutura["uc"],
+                ),
+                AmbitoRepresentante(
+                    utilizador_id=representante_id,
+                    unidade_curricular_id=estrutura["outra_uc"],
+                ),
+            ]
+        )
+        await session.commit()
+    imported = await importar_elearning(client, estrutura)
+    assert imported.status_code == 201, imported.text
+
+    response = await client.patch(
+        associacao_url(imported.json()),
+        json={
+            "uc_id": str(estrutura["outra_uc"]),
+            "topico_id": str(estrutura["topico_outra"]),
+        },
+        headers=headers("representante"),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["uc_id"] == str(estrutura["outra_uc"])
+
+
+async def test_administrador_pode_mover_material_elearning_sem_ambitos(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["uc"],
+            )
+        )
+        await session.commit()
+    imported = await importar_elearning(client, estrutura)
+    assert imported.status_code == 201, imported.text
+
+    response = await client.patch(
+        associacao_url(imported.json()),
+        json={
+            "uc_id": str(estrutura["outra_uc"]),
+            "topico_id": str(estrutura["topico_outra"]),
+        },
+        headers=headers("administrador"),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["uc_id"] == str(estrutura["outra_uc"])
+
+
+async def test_importador_sem_papel_atual_nao_move_material_elearning(
+    client: AsyncClient,
+    storage: FakeStorage,
+    estrutura,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["uc"],
+            )
+        )
+        await session.commit()
+    imported = await importar_elearning(client, estrutura)
+    assert imported.status_code == 201, imported.text
+    async with session_factory() as session:
+        atrib = await session.scalar(
+            select(AtribuicaoPapel).where(
+                AtribuicaoPapel.utilizador_id == representante_id,
+                AtribuicaoPapel.papel == Papel.REPRESENTANTE,
+            )
+        )
+        await session.delete(atrib)
+        await session.commit()
+
+    response = await client.patch(
+        associacao_url(imported.json()),
+        json={"uc_id": str(estrutura["uc"]), "topico_id": str(estrutura["topico"])},
+        headers=headers(autor=representante_id),
+    )
+
+    assert response.status_code == 403
+
+
+async def test_administrador_pode_importar_elearning_sem_ambito(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    response = await importar_elearning(
+        client, estrutura, h=headers("administrador")
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["origem"] == "elearning"
+
+
+@pytest.mark.parametrize("papel", ["estudante", "docente", "moderador"])
+async def test_importacao_elearning_recusa_papeis_sem_permissao(
+    client: AsyncClient, storage: FakeStorage, estrutura, papel: str
+) -> None:
+    response = await importar_elearning(client, estrutura, h=headers(papel))
+
+    assert response.status_code == 403
+    assert storage.uploads == {}
+
+
+async def test_representante_nao_importa_fora_do_ambito(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    response = await importar_elearning(client, estrutura)
+
+    assert response.status_code == 403
+    assert storage.uploads == {}
+
+
+async def test_importacao_elearning_requer_autenticacao(
+    client: AsyncClient, storage: FakeStorage, estrutura
+) -> None:
+    response = await importar_elearning(client, estrutura, h={})
+
+    assert response.status_code == 401
+    assert storage.uploads == {}
+
+
+async def test_importacao_elearning_nao_aceita_topico_de_outra_uc(
+    client: AsyncClient, storage: FakeStorage, estrutura, session_factory
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["uc"],
+            )
+        )
+        await session.commit()
+
+    response = await importar_elearning(
+        client, estrutura, topico_id=str(estrutura["topico_outra"])
+    )
+
+    assert response.status_code == 422
+    assert storage.uploads == {}
+
+
+async def test_importacao_elearning_rejeita_titulo_invalido(
+    client: AsyncClient, storage: FakeStorage, estrutura, session_factory
+) -> None:
+    representante_id = UTILIZADOR_POR_PAPEL[Papel.REPRESENTANTE]
+    async with session_factory() as session:
+        session.add(
+            AmbitoRepresentante(
+                utilizador_id=representante_id,
+                unidade_curricular_id=estrutura["uc"],
+            )
+        )
+        await session.commit()
+
+    response = await importar_elearning(client, estrutura, titulo="   ")
+
+    assert response.status_code == 422
+    assert storage.uploads == {}
 
 
 @pytest.mark.parametrize(
