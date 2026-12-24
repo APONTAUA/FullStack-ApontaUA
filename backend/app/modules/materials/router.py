@@ -2,7 +2,17 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from minio.error import MinioException
 from sqlalchemy.ext.asyncio import AsyncSession
 from urllib3.exceptions import HTTPError
@@ -235,6 +245,49 @@ async def atualizar_metadados(
             detail="Academic year not found.",
         ) from None
     return _para_leitura(publicacao)
+
+
+@router.delete(
+    "/{material_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove um material do próprio autor",
+    description=(
+        "US-031: o autor remove a sua publicação (RN-052). A remoção é lógica: o material, as "
+        "versões e os ficheiros ficam guardados, com o autor e a data da remoção (RN-053), mas "
+        "deixam de aparecer na navegação, na pesquisa e nas descargas."
+    ),
+    responses={
+        403: error_response(
+            "Só o autor pode remover o material.", "Only the author can remove this material."
+        ),
+        404: NOT_FOUND_RESPONSE,
+        409: error_response(
+            "O material já foi removido.", "The material has already been removed."
+        ),
+    },
+)
+async def remover_material(
+    material_id: uuid.UUID,
+    utilizador: CurrentUser,
+    session: Session,
+) -> Response:
+    try:
+        await service.remover_material(session, material_id, utilizador.id)
+    except service.MaterialNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Material not found."
+        ) from None
+    except service.MaterialRemovido:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The material has already been removed.",
+        ) from None
+    except service.SemPermissao:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the author can remove this material.",
+        ) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch(

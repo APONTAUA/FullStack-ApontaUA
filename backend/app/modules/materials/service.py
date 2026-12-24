@@ -418,6 +418,27 @@ def pode_editar_metadados(material: Material, utilizador_id: uuid.UUID) -> bool:
     )
 
 
+async def remover_material(
+    session: AsyncSession, material_id: uuid.UUID, utilizador_id: uuid.UUID
+) -> None:
+    """US-031: o autor remove o seu próprio material (RN-052).
+
+    A remoção é lógica: o material, as versões e os ficheiros ficam guardados, com o autor e
+    a data da remoção (RN-053). Deixa de aparecer na navegação, na pesquisa e nas descargas.
+    """
+    material = await session.get(Material, material_id)
+    if material is None:
+        raise MaterialNaoEncontrado
+    if material.estado == EstadoMaterial.REMOVIDO:
+        raise MaterialRemovido
+    if material.autor_id != utilizador_id:
+        raise SemPermissao
+
+    material.estado = EstadoMaterial.REMOVIDO
+    material.removido_em = datetime.now(UTC)
+    await session.commit()
+
+
 async def listar_materiais_do_topico(
     session: AsyncSession, topico_id: uuid.UUID
 ) -> list[Publicacao]:
