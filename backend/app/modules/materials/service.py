@@ -154,6 +154,24 @@ async def _ler_ficheiro(ficheiro: UploadFile, max_bytes: int) -> tuple[io.BytesI
     return buffer, tamanho, hasher.hexdigest()
 
 
+async def _preparar_ficheiro(
+    ficheiro: UploadFile, max_bytes: int
+) -> tuple[str, str, io.BytesIO, int, str]:
+    """Valida o nome, o formato e o conteúdo do ficheiro antes de o guardar (RN-064)."""
+    nome = nome_seguro(ficheiro.filename)
+    tipo = tipo_do_ficheiro(nome) if nome else None
+    if tipo is None:
+        raise FormatoNaoSuportado
+    conteudo, tamanho, sha256 = await _ler_ficheiro(ficheiro, max_bytes)
+    conteudo_valido = await asyncio.to_thread(
+        validar_conteudo, nome, conteudo.getvalue(), ficheiro.content_type
+    )
+    if not conteudo_valido:
+        raise FormatoNaoSuportado
+
+    return nome, tipo, conteudo, tamanho, sha256
+
+
 async def publicar_material(
     session: AsyncSession,
     armazenamento: Armazenamento,
@@ -166,16 +184,7 @@ async def publicar_material(
     await _validar_associacao(session, dados.uc_id, dados.topico_id)
     ano_letivo_id = await _obter_ano_letivo_id(session, dados.ano_letivo)
 
-    nome = nome_seguro(ficheiro.filename)
-    tipo = tipo_do_ficheiro(nome) if nome else None
-    if tipo is None:
-        raise FormatoNaoSuportado
-    conteudo, tamanho, sha256 = await _ler_ficheiro(ficheiro, max_bytes)
-    conteudo_valido = await asyncio.to_thread(
-        validar_conteudo, nome, conteudo.getvalue(), ficheiro.content_type
-    )
-    if not conteudo_valido:
-        raise FormatoNaoSuportado
+    nome, tipo, conteudo, tamanho, sha256 = await _preparar_ficheiro(ficheiro, max_bytes)
 
     material_id = uuid.uuid4()
     # A chave não usa o nome original, para não depender de caracteres escolhidos pelo utilizador.
