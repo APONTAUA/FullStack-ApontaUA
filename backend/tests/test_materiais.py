@@ -1510,3 +1510,91 @@ async def test_material_elearning_nao_pode_ser_editado_por_metadados(
     assert resumo["pode_editar_metadados"] is False
     # US-045 aplica-se a materiais publicados de outro autor, independentemente da origem.
     assert resumo["pode_sugerir"] is True
+
+
+# --- US-031 — Remover o próprio material ---
+
+
+async def remover(client: AsyncClient, material_id: str, *, h=None):
+    return await client.delete(f"{URL}/{material_id}", headers=headers() if h is None else h)
+
+
+async def test_autor_remove_material_e_o_registo_e_preservado(
+    client: AsyncClient,
+    material: dict,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    response = await remover(client, material["id"])
+
+    assert response.status_code == 204, response.text
+    assert response.content == b""
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        assert guardado is not None
+        assert guardado.estado == EstadoMaterial.REMOVIDO
+        assert guardado.removido_em is not None
+        assert guardado.autor_id == AUTOR
+        [versao] = (
+            await session.scalars(
+                select(VersaoMaterial).where(VersaoMaterial.material_id == guardado.id)
+            )
+        ).all()
+        assert versao.numero == 1
+
+
+async def test_material_removido_deixa_de_estar_acessivel(
+    client: AsyncClient, material: dict, estrutura
+) -> None:
+    listagem_url = f"{URL}?topico_id={estrutura['topico']}"
+    pesquisa_url = f"{URL}/pesquisa"
+    termo = {"q": material["titulo"]}
+
+    listagem = await client.get(listagem_url, headers=headers())
+    assert [item["id"] for item in listagem.json()] == [material["id"]]
+    pesquisa = await client.get(pesquisa_url, params=termo, headers=headers())
+    assert [item["id"] for item in pesquisa.json()] == [material["id"]]
+
+    assert (await remover(client, material["id"])).status_code == 204
+
+    listagem = await client.get(listagem_url, headers=headers())
+    assert listagem.status_code == 200
+    assert listagem.json() == []
+    pesquisa = await client.get(pesquisa_url, params=termo, headers=headers())
+    assert pesquisa.status_code == 200
+    assert pesquisa.json() == []
+    download = await client.get(f"{URL}/{material['id']}/download", headers=headers())
+    assert download.status_code == 404
+
+
+async def test_outro_utilizador_nao_pode_remover(
+    client: AsyncClient,
+    material: dict,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    response = await remover(client, material["id"], h=headers("docente"))
+
+    assert response.status_code == 403
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        assert guardado.estado == EstadoMaterial.PUBLICADO
+        assert guardado.removido_em is None
+
+
+async def test_remover_duas_vezes_devolve_409(client: AsyncClient, material: dict) -> None:
+    assert (await remover(client, material["id"])).status_code == 204
+
+    response = await remover(client, material["id"])
+
+    assert response.status_code == 409
+
+
+async def test_remover_material_inexistente_devolve_404(client: AsyncClient) -> None:
+    response = await remover(client, str(uuid.uuid4()))
+
+    assert response.status_code == 404
+
+
+async def test_remover_sem_autor_devolve_401(client: AsyncClient, material: dict) -> None:
+    response = await remover(client, material["id"], h=headers(autor=None))
+
+    assert response.status_code == 401
