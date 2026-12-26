@@ -9,6 +9,7 @@ from typing import Protocol
 
 from fastapi import UploadFile
 from sqlalchemy import case, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
@@ -95,6 +96,10 @@ class FicheiroIndisponivel(Exception):
 
 
 class SemPermissao(Exception):
+    pass
+
+
+class VersaoEmConflito(Exception):
     pass
 
 
@@ -446,6 +451,75 @@ async def remover_material(
     material.estado = EstadoMaterial.REMOVIDO
     material.removido_em = datetime.now(UTC)
     await session.commit()
+
+
+async def criar_versao(
+    session: AsyncSession,
+    armazenamento: Armazenamento,
+    material_id: uuid.UUID,
+    utilizador_id: uuid.UUID,
+    ficheiro: UploadFile,
+    resumo_alteracao: str | None,
+    max_bytes: int,
+) -> Publicacao:
+    """US-031: o autor publica uma nova versão do seu material, de qualquer origem (RN-051).
+
+    As versões anteriores são preservadas (RN-044) e a origem não muda (RN-054).
+    """
+    material = await session.get(Material, material_id)
+    if material is None:
+        raise MaterialNaoEncontrado
+    if material.estado == EstadoMaterial.REMOVIDO:
+        raise MaterialRemovido
+    if material.autor_id != utilizador_id:
+        raise SemPermissao
+
+    nome, tipo, conteudo, tamanho, sha256 = await _preparar_ficheiro(ficheiro, max_bytes)
+
+    versao_anterior, _ = await _versao_atual(session, material_id)
+    numero = versao_anterior.numero + 1
+    object_key = f"materials/{material_id}/v{numero}/{uuid.uuid4().hex}"
+    await armazenamento.upload(object_key, conteudo, tamanho, tipo, sha256)
+
+    try:
+        guardado = StoredFile(
+            object_key=object_key,
+            original_name=nome,
+            mime_type=tipo,
+            size_bytes=tamanho,
+            checksum_sha256=sha256,
+        )
+        session.add(guardado)
+        await session.flush()
+        versao = VersaoMaterial(
+            material_id=material_id,
+            numero=numero,
+            resumo_alteracao=resumo_alteracao,
+            ficheiro_id=guardado.id,
+        )
+        session.add(versao)
+        await session.commit()
+    except BaseException as erro:
+        # Sem registo na base de dados, o ficheiro no MinIO ficaria órfão.
+        await session.rollback()
+        try:
+            await armazenamento.delete(object_key)
+        except Exception:
+            logger.exception("Não foi possível apagar o objeto órfão %s", object_key)
+        if isinstance(erro, IntegrityError) and _e_conflito_de_versao(erro):
+            raise VersaoEmConflito from erro
+        raise
+
+    return await obter_material(session, material_id)
+
+
+def _e_conflito_de_versao(erro: IntegrityError) -> bool:
+    """O PostgreSQL indica o nome da restrição; o SQLite (testes) indica as colunas."""
+    mensagem = str(erro.orig)
+    return (
+        "uq_versao_material_material_id_numero" in mensagem
+        or "versao_material.material_id, versao_material.numero" in mensagem
+    )
 
 
 async def listar_materiais_do_topico(

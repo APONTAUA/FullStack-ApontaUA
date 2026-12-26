@@ -34,7 +34,11 @@ from backend.app.core.permissions import (
 )
 from backend.app.modules.materials import service
 from backend.app.modules.materials.formats import TIPOS_POR_EXTENSAO
-from backend.app.modules.materials.models import CategoriaMaterial, OrigemMaterial
+from backend.app.modules.materials.models import (
+    RESUMO_MAX_LENGTH,
+    CategoriaMaterial,
+    OrigemMaterial,
+)
 from backend.app.modules.materials.schemas import (
     AssociacaoUpdate,
     DownloadRead,
@@ -288,6 +292,92 @@ async def remover_material(
             detail="Only the author can remove this material.",
         ) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{material_id}/versoes",
+    response_model=MaterialRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Publica uma nova versão de um material do próprio autor",
+    description=(
+        "US-031: o autor envia um novo ficheiro em multipart/form-data, com um resumo opcional "
+        "da alteração. As versões anteriores são preservadas e a origem e os metadados do "
+        "material não mudam. Formatos e tamanho são validados como na publicação."
+    ),
+    responses={
+        403: error_response(
+            "Só o autor pode publicar uma nova versão.",
+            "Only the author can add a new version of this material.",
+        ),
+        404: NOT_FOUND_RESPONSE,
+        409: error_response(
+            "O material foi removido ou foi criada outra versão em simultâneo.",
+            "The material has been removed.",
+        ),
+        413: error_response(
+            "O ficheiro excede o limite configurado.",
+            "The file exceeds the maximum size.",
+        ),
+        415: error_response(
+            "O formato não é aceite ou a extensão, o conteúdo e o MIME são incompatíveis.",
+            "Unsupported or mismatched file format.",
+        ),
+        422: unprocessable_response(
+            "O resumo é demasiado longo ou o ficheiro está vazio.",
+            "The file is empty.",
+        ),
+        503: error_response(
+            "O armazenamento de ficheiros não está disponível.",
+            "File storage is temporarily unavailable.",
+        ),
+    },
+)
+async def criar_versao(
+    material_id: uuid.UUID,
+    ficheiro: Annotated[UploadFile, File(description="Ficheiro da nova versão")],
+    utilizador: CurrentUser,
+    session: Session,
+    armazenamento: Armazenamento,
+    resumo_alteracao: Annotated[str | None, Form(max_length=RESUMO_MAX_LENGTH)] = None,
+) -> MaterialRead:
+    try:
+        publicacao = await service.criar_versao(
+            session,
+            armazenamento,
+            material_id,
+            utilizador.id,
+            ficheiro,
+            resumo_alteracao,
+            max_bytes=settings.max_upload_size_mb * 1024 * 1024,
+        )
+    except service.MaterialNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Material not found."
+        ) from None
+    except service.MaterialRemovido:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="The material has been removed."
+        ) from None
+    except service.SemPermissao:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the author can add a new version of this material.",
+        ) from None
+    except service.VersaoEmConflito:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Another version was added at the same time. Please try again.",
+        ) from None
+    except tuple(ERROS) as erro:
+        codigo, mensagem = ERROS[type(erro)]
+        raise HTTPException(status_code=codigo, detail=mensagem) from None
+    except (MinioException, HTTPError):
+        logger.exception("Falha ao guardar uma nova versão do material %s", material_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="File storage is temporarily unavailable.",
+        ) from None
+    return _para_leitura(publicacao)
 
 
 @router.patch(
