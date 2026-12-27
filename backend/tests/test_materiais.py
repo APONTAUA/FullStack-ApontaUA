@@ -1782,3 +1782,37 @@ async def test_nova_versao_apaga_ficheiro_se_a_base_de_dados_falhar(
     [key] = set(storage.uploads) - chaves_antes
     assert storage.deleted == [key]
     assert len(await versoes_guardadas(session_factory, material["id"])) == 1
+
+
+async def resumo_do_topico(client: AsyncClient, material: dict, *, h=None) -> dict:
+    response = await client.get(
+        f"{URL}?topico_id={material['topico_id']}", headers=headers() if h is None else h
+    )
+    assert response.status_code == 200, response.text
+    [resumo] = response.json()
+    return resumo
+
+
+async def test_resumo_indica_que_o_autor_pode_gerir(client: AsyncClient, material: dict) -> None:
+    assert (await resumo_do_topico(client, material))["pode_gerir"] is True
+
+
+async def test_resumo_indica_que_outro_utilizador_nao_pode_gerir(
+    client: AsyncClient, material: dict
+) -> None:
+    resumo = await resumo_do_topico(client, material, h=headers("docente"))
+    assert resumo["pode_gerir"] is False
+
+
+async def test_autor_de_material_elearning_pode_gerir_mas_nao_editar_metadados(
+    client: AsyncClient, material: dict, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        guardado.origem = OrigemMaterial.ELEARNING
+        await session.commit()
+
+    resumo = await resumo_do_topico(client, material)
+
+    assert resumo["pode_gerir"] is True
+    assert resumo["pode_editar_metadados"] is False
