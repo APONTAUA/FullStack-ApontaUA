@@ -432,6 +432,11 @@ def pode_editar_metadados(material: Material, utilizador_id: uuid.UUID) -> bool:
     )
 
 
+def pode_gerir_material(material: Material, utilizador_id: uuid.UUID | None) -> bool:
+    """O autor gere o seu material, seja qual for a origem (US-031, critério 8)."""
+    return utilizador_id is not None and material.autor_id == utilizador_id
+
+
 async def remover_material(
     session: AsyncSession, material_id: uuid.UUID, utilizador_id: uuid.UUID
 ) -> None:
@@ -445,7 +450,7 @@ async def remover_material(
         raise MaterialNaoEncontrado
     if material.estado == EstadoMaterial.REMOVIDO:
         raise MaterialRemovido
-    if material.autor_id != utilizador_id:
+    if not pode_gerir_material(material, utilizador_id):
         raise SemPermissao
 
     material.estado = EstadoMaterial.REMOVIDO
@@ -471,7 +476,7 @@ async def criar_versao(
         raise MaterialNaoEncontrado
     if material.estado == EstadoMaterial.REMOVIDO:
         raise MaterialRemovido
-    if material.autor_id != utilizador_id:
+    if not pode_gerir_material(material, utilizador_id):
         raise SemPermissao
 
     nome, tipo, conteudo, tamanho, sha256 = await _preparar_ficheiro(ficheiro, max_bytes)

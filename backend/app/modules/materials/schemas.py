@@ -187,6 +187,7 @@ class MaterialResumoRead(BaseModel):
                     },
                     "pode_sugerir": True,
                     "pode_editar_metadados": True,
+                    "pode_gerir": True,
                 }
             ]
         }
@@ -205,6 +206,8 @@ class MaterialResumoRead(BaseModel):
     # Calculado para o utilizador autenticado (US-045): mostra ou esconde «Sugerir alteração».
     pode_sugerir: bool
     pode_editar_metadados: bool
+    # US-031: nova versão e remoção, só para o autor.
+    pode_gerir: bool
 
 
 class MaterialSearchRead(BaseModel):

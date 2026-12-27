@@ -566,6 +566,7 @@ def _para_resumo(publicacao: service.Publicacao, utilizador_id: uuid.UUID) -> Ma
         ),
         pode_sugerir=pode_sugerir(material, utilizador_id),
         pode_editar_metadados=service.pode_editar_metadados(material, utilizador_id),
+        pode_gerir=service.pode_gerir_material(material, utilizador_id),
     )
 
 
