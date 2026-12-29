@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 
 import { ApiError } from '../../services/api/client'
 import { publicarMaterial, type CategoriaMaterial } from './api'
+import { FORMATOS, TAMANHO_MAXIMO_BYTES, TAMANHO_MAXIMO_TEXTO } from './ficheiros'
 
 const CATEGORIAS: { value: CategoriaMaterial; label: string }[] = [
   { value: 'apontamentos', label: 'Apontamentos' },
@@ -11,10 +12,6 @@ const CATEGORIAS: { value: CategoriaMaterial; label: string }[] = [
   { value: 'solucoes', label: 'Soluções' },
   { value: 'outro', label: 'Outro' },
 ]
-
-const FORMATOS = '.pdf,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png'
-const TAMANHO_MAXIMO_BYTES = 25 * 1024 * 1024
-const TAMANHO_MAXIMO_TEXTO = '25 MiB (26 214 400 bytes)'
 
 function isFile(value: FormDataEntryValue | null): value is File {
   return (

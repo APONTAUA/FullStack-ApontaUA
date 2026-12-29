@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../services/api/client'
 import { BotaoDescarregar } from '../materiais/BotaoDescarregar'
+import { GerirMaterial } from '../materiais/GerirMaterial'
 import { MateriaisRelacionados } from '../materiais/MateriaisRelacionados'
 import { PublicarMaterialForm } from '../materiais/PublicarMaterialForm'
 import {
@@ -107,6 +108,7 @@ export function NavegacaoPage() {
   const [materialEmEdicao, setMaterialEmEdicao] = useState<MaterialResumo | null>(null)
   const [materialSelecionadoId, setMaterialSelecionadoId] = useState<string | null>(null)
   const [refreshMateriais, setRefreshMateriais] = useState(0)
+  const [avisoGestao, setAvisoGestao] = useState<string | null>(null)
 
   const cursos = useCarregar<Curso>('cursos', listCursos)
   const anos = useCarregar<AnoLetivo>(curso ? 'anos' : null, listAnosLetivos)
@@ -147,6 +149,14 @@ export function NavegacaoPage() {
     setTopico(next)
     setMaterialEmEdicao(null)
     setMaterialSelecionadoId(null)
+    setAvisoGestao(null)
+    focusLater('navegacao-titulo-nivel')
+  }
+
+  /** US-031 — a mensagem fica aqui porque o cartão é recriado (ou desaparece) com a recarga. */
+  function materialGerido(aviso: string) {
+    setAvisoGestao(aviso)
+    setRefreshMateriais((version) => version + 1)
     focusLater('navegacao-titulo-nivel')
   }
 
@@ -300,6 +310,11 @@ export function NavegacaoPage() {
             aCarregar="A carregar as notas de estudo…"
             vazio="Este tópico ainda não tem notas de estudo publicadas."
           />
+          {avisoGestao && (
+            <p className="status status-success" role="status">
+              {avisoGestao}
+            </p>
+          )}
           {materialEmEdicao && (
             <div>
               <EditarMetadadosMaterialForm
@@ -360,6 +375,18 @@ export function NavegacaoPage() {
                       >
                         Editar metadados
                       </button>
+                    )}
+                    {material.pode_gerir && (
+                      <GerirMaterial
+                        material={material}
+                        onNovaVersao={({ titulo, versao_atual }) =>
+                          materialGerido(`A versão ${versao_atual.numero} de “${titulo}” foi publicada.`)
+                        }
+                        onRemovido={() => {
+                          if (materialEmEdicao?.id === material.id) setMaterialEmEdicao(null)
+                          materialGerido(`O material “${material.titulo}” foi removido.`)
+                        }}
+                      />
                     )}
                     {material.pode_sugerir && (
                       <>
