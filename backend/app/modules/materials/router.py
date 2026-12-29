@@ -2,7 +2,17 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from minio.error import MinioException
 from sqlalchemy.ext.asyncio import AsyncSession
 from urllib3.exceptions import HTTPError
@@ -24,7 +34,11 @@ from backend.app.core.permissions import (
 )
 from backend.app.modules.materials import service
 from backend.app.modules.materials.formats import TIPOS_POR_EXTENSAO
-from backend.app.modules.materials.models import CategoriaMaterial, OrigemMaterial
+from backend.app.modules.materials.models import (
+    RESUMO_MAX_LENGTH,
+    CategoriaMaterial,
+    OrigemMaterial,
+)
 from backend.app.modules.materials.schemas import (
     AssociacaoUpdate,
     DownloadRead,
@@ -237,6 +251,135 @@ async def atualizar_metadados(
     return _para_leitura(publicacao)
 
 
+@router.delete(
+    "/{material_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove um material do próprio autor",
+    description=(
+        "US-031: o autor remove a sua publicação (RN-052). A remoção é lógica: o material, as "
+        "versões e os ficheiros ficam guardados, com o autor e a data da remoção (RN-053), mas "
+        "deixam de aparecer na navegação, na pesquisa e nas descargas."
+    ),
+    responses={
+        403: error_response(
+            "Só o autor pode remover o material.", "Only the author can remove this material."
+        ),
+        404: NOT_FOUND_RESPONSE,
+        409: error_response(
+            "O material já foi removido.", "The material has already been removed."
+        ),
+    },
+)
+async def remover_material(
+    material_id: uuid.UUID,
+    utilizador: CurrentUser,
+    session: Session,
+) -> Response:
+    try:
+        await service.remover_material(session, material_id, utilizador.id)
+    except service.MaterialNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Material not found."
+        ) from None
+    except service.MaterialRemovido:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The material has already been removed.",
+        ) from None
+    except service.SemPermissao:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the author can remove this material.",
+        ) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{material_id}/versoes",
+    response_model=MaterialRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Publica uma nova versão de um material do próprio autor",
+    description=(
+        "US-031: o autor envia um novo ficheiro em multipart/form-data, com um resumo opcional "
+        "da alteração. As versões anteriores são preservadas e a origem e os metadados do "
+        "material não mudam. Formatos e tamanho são validados como na publicação."
+    ),
+    responses={
+        403: error_response(
+            "Só o autor pode publicar uma nova versão.",
+            "Only the author can add a new version of this material.",
+        ),
+        404: NOT_FOUND_RESPONSE,
+        409: error_response(
+            "O material foi removido ou foi criada outra versão em simultâneo.",
+            "The material has been removed.",
+        ),
+        413: error_response(
+            "O ficheiro excede o limite configurado.",
+            "The file exceeds the maximum size.",
+        ),
+        415: error_response(
+            "O formato não é aceite ou a extensão, o conteúdo e o MIME são incompatíveis.",
+            "Unsupported or mismatched file format.",
+        ),
+        422: unprocessable_response(
+            "O resumo é demasiado longo ou o ficheiro está vazio.",
+            "The file is empty.",
+        ),
+        503: error_response(
+            "O armazenamento de ficheiros não está disponível.",
+            "File storage is temporarily unavailable.",
+        ),
+    },
+)
+async def criar_versao(
+    material_id: uuid.UUID,
+    ficheiro: Annotated[UploadFile, File(description="Ficheiro da nova versão")],
+    utilizador: CurrentUser,
+    session: Session,
+    armazenamento: Armazenamento,
+    resumo_alteracao: Annotated[str | None, Form(max_length=RESUMO_MAX_LENGTH)] = None,
+) -> MaterialRead:
+    try:
+        publicacao = await service.criar_versao(
+            session,
+            armazenamento,
+            material_id,
+            utilizador.id,
+            ficheiro,
+            resumo_alteracao,
+            max_bytes=settings.max_upload_size_mb * 1024 * 1024,
+        )
+    except service.MaterialNaoEncontrado:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Material not found."
+        ) from None
+    except service.MaterialRemovido:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="The material has been removed."
+        ) from None
+    except service.SemPermissao:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the author can add a new version of this material.",
+        ) from None
+    except service.VersaoEmConflito:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Another version was added at the same time. Please try again.",
+        ) from None
+    except tuple(ERROS) as erro:
+        codigo, mensagem = ERROS[type(erro)]
+        raise HTTPException(status_code=codigo, detail=mensagem) from None
+    except (MinioException, HTTPError):
+        logger.exception("Falha ao guardar uma nova versão do material %s", material_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="File storage is temporarily unavailable.",
+        ) from None
+    return _para_leitura(publicacao)
+
+
 @router.patch(
     "/{material_id}/associacao",
     response_model=MaterialRead,
@@ -423,6 +566,7 @@ def _para_resumo(publicacao: service.Publicacao, utilizador_id: uuid.UUID) -> Ma
         ),
         pode_sugerir=pode_sugerir(material, utilizador_id),
         pode_editar_metadados=service.pode_editar_metadados(material, utilizador_id),
+        pode_gerir=service.pode_gerir_material(material, utilizador_id),
     )
 
 

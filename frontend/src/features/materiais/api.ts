@@ -128,3 +128,20 @@ export function consultarMaterial(
     `/materiais/${encodeURIComponent(materialId)}`,
   )
 }
+
+/** US-031 — o autor remove o seu material; o histórico fica guardado no servidor. */
+export function removerMaterial(id: string): Promise<void> {
+  return apiRequest<void>(`/materiais/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** US-031 — o autor publica uma nova versão do ficheiro em multipart/form-data. */
+export function criarVersao(id: string, ficheiro: File, resumo?: string): Promise<MaterialDetalhe> {
+  const form = new FormData()
+  form.set('ficheiro', ficheiro)
+  if (resumo) form.set('resumo_alteracao', resumo)
+
+  return apiRequest<MaterialDetalhe>(`/materiais/${encodeURIComponent(id)}/versoes`, {
+    method: 'POST',
+    body: form,
+  })
+}

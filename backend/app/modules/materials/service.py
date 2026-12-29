@@ -9,6 +9,7 @@ from typing import Protocol
 
 from fastapi import UploadFile
 from sqlalchemy import case, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.academic.models import AnoLetivo, UnidadeCurricular
@@ -98,6 +99,10 @@ class SemPermissao(Exception):
     pass
 
 
+class VersaoEmConflito(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class Publicacao:
     material: Material
@@ -154,6 +159,24 @@ async def _ler_ficheiro(ficheiro: UploadFile, max_bytes: int) -> tuple[io.BytesI
     return buffer, tamanho, hasher.hexdigest()
 
 
+async def _preparar_ficheiro(
+    ficheiro: UploadFile, max_bytes: int
+) -> tuple[str, str, io.BytesIO, int, str]:
+    """Valida o nome, o formato e o conteúdo do ficheiro antes de o guardar (RN-064)."""
+    nome = nome_seguro(ficheiro.filename)
+    tipo = tipo_do_ficheiro(nome) if nome else None
+    if tipo is None:
+        raise FormatoNaoSuportado
+    conteudo, tamanho, sha256 = await _ler_ficheiro(ficheiro, max_bytes)
+    conteudo_valido = await asyncio.to_thread(
+        validar_conteudo, nome, conteudo.getvalue(), ficheiro.content_type
+    )
+    if not conteudo_valido:
+        raise FormatoNaoSuportado
+
+    return nome, tipo, conteudo, tamanho, sha256
+
+
 async def publicar_material(
     session: AsyncSession,
     armazenamento: Armazenamento,
@@ -166,16 +189,7 @@ async def publicar_material(
     await _validar_associacao(session, dados.uc_id, dados.topico_id)
     ano_letivo_id = await _obter_ano_letivo_id(session, dados.ano_letivo)
 
-    nome = nome_seguro(ficheiro.filename)
-    tipo = tipo_do_ficheiro(nome) if nome else None
-    if tipo is None:
-        raise FormatoNaoSuportado
-    conteudo, tamanho, sha256 = await _ler_ficheiro(ficheiro, max_bytes)
-    conteudo_valido = await asyncio.to_thread(
-        validar_conteudo, nome, conteudo.getvalue(), ficheiro.content_type
-    )
-    if not conteudo_valido:
-        raise FormatoNaoSuportado
+    nome, tipo, conteudo, tamanho, sha256 = await _preparar_ficheiro(ficheiro, max_bytes)
 
     material_id = uuid.uuid4()
     # A chave não usa o nome original, para não depender de caracteres escolhidos pelo utilizador.
@@ -415,6 +429,101 @@ def pode_editar_metadados(material: Material, utilizador_id: uuid.UUID) -> bool:
         material.estado == EstadoMaterial.PUBLICADO
         and material.origem == OrigemMaterial.COMUNIDADE
         and material.autor_id == utilizador_id
+    )
+
+
+def pode_gerir_material(material: Material, utilizador_id: uuid.UUID | None) -> bool:
+    """O autor gere o seu material, seja qual for a origem (US-031, critério 8)."""
+    return utilizador_id is not None and material.autor_id == utilizador_id
+
+
+async def remover_material(
+    session: AsyncSession, material_id: uuid.UUID, utilizador_id: uuid.UUID
+) -> None:
+    """US-031: o autor remove o seu próprio material (RN-052).
+
+    A remoção é lógica: o material, as versões e os ficheiros ficam guardados, com o autor e
+    a data da remoção (RN-053). Deixa de aparecer na navegação, na pesquisa e nas descargas.
+    """
+    material = await session.get(Material, material_id)
+    if material is None:
+        raise MaterialNaoEncontrado
+    if material.estado == EstadoMaterial.REMOVIDO:
+        raise MaterialRemovido
+    if not pode_gerir_material(material, utilizador_id):
+        raise SemPermissao
+
+    material.estado = EstadoMaterial.REMOVIDO
+    material.removido_em = datetime.now(UTC)
+    await session.commit()
+
+
+async def criar_versao(
+    session: AsyncSession,
+    armazenamento: Armazenamento,
+    material_id: uuid.UUID,
+    utilizador_id: uuid.UUID,
+    ficheiro: UploadFile,
+    resumo_alteracao: str | None,
+    max_bytes: int,
+) -> Publicacao:
+    """US-031: o autor publica uma nova versão do seu material, de qualquer origem (RN-051).
+
+    As versões anteriores são preservadas (RN-044) e a origem não muda (RN-054).
+    """
+    material = await session.get(Material, material_id)
+    if material is None:
+        raise MaterialNaoEncontrado
+    if material.estado == EstadoMaterial.REMOVIDO:
+        raise MaterialRemovido
+    if not pode_gerir_material(material, utilizador_id):
+        raise SemPermissao
+
+    nome, tipo, conteudo, tamanho, sha256 = await _preparar_ficheiro(ficheiro, max_bytes)
+
+    versao_anterior, _ = await _versao_atual(session, material_id)
+    numero = versao_anterior.numero + 1
+    object_key = f"materials/{material_id}/v{numero}/{uuid.uuid4().hex}"
+    await armazenamento.upload(object_key, conteudo, tamanho, tipo, sha256)
+
+    try:
+        guardado = StoredFile(
+            object_key=object_key,
+            original_name=nome,
+            mime_type=tipo,
+            size_bytes=tamanho,
+            checksum_sha256=sha256,
+        )
+        session.add(guardado)
+        await session.flush()
+        versao = VersaoMaterial(
+            material_id=material_id,
+            numero=numero,
+            resumo_alteracao=resumo_alteracao,
+            ficheiro_id=guardado.id,
+        )
+        session.add(versao)
+        await session.commit()
+    except BaseException as erro:
+        # Sem registo na base de dados, o ficheiro no MinIO ficaria órfão.
+        await session.rollback()
+        try:
+            await armazenamento.delete(object_key)
+        except Exception:
+            logger.exception("Não foi possível apagar o objeto órfão %s", object_key)
+        if isinstance(erro, IntegrityError) and _e_conflito_de_versao(erro):
+            raise VersaoEmConflito from erro
+        raise
+
+    return await obter_material(session, material_id)
+
+
+def _e_conflito_de_versao(erro: IntegrityError) -> bool:
+    """O PostgreSQL indica o nome da restrição; o SQLite (testes) indica as colunas."""
+    mensagem = str(erro.orig)
+    return (
+        "uq_versao_material_material_id_numero" in mensagem
+        or "versao_material.material_id, versao_material.numero" in mensagem
     )
 
 

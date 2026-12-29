@@ -1510,3 +1510,309 @@ async def test_material_elearning_nao_pode_ser_editado_por_metadados(
     assert resumo["pode_editar_metadados"] is False
     # US-045 aplica-se a materiais publicados de outro autor, independentemente da origem.
     assert resumo["pode_sugerir"] is True
+
+
+# --- US-031 — Remover o próprio material ---
+
+
+async def remover(client: AsyncClient, material_id: str, *, h=None):
+    return await client.delete(f"{URL}/{material_id}", headers=headers() if h is None else h)
+
+
+async def test_autor_remove_material_e_o_registo_e_preservado(
+    client: AsyncClient,
+    material: dict,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    response = await remover(client, material["id"])
+
+    assert response.status_code == 204, response.text
+    assert response.content == b""
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        assert guardado is not None
+        assert guardado.estado == EstadoMaterial.REMOVIDO
+        assert guardado.removido_em is not None
+        assert guardado.autor_id == AUTOR
+        [versao] = (
+            await session.scalars(
+                select(VersaoMaterial).where(VersaoMaterial.material_id == guardado.id)
+            )
+        ).all()
+        assert versao.numero == 1
+
+
+async def test_material_removido_deixa_de_estar_acessivel(
+    client: AsyncClient, material: dict, estrutura
+) -> None:
+    listagem_url = f"{URL}?topico_id={estrutura['topico']}"
+    pesquisa_url = f"{URL}/pesquisa"
+    termo = {"q": material["titulo"]}
+
+    listagem = await client.get(listagem_url, headers=headers())
+    assert [item["id"] for item in listagem.json()] == [material["id"]]
+    pesquisa = await client.get(pesquisa_url, params=termo, headers=headers())
+    assert [item["id"] for item in pesquisa.json()] == [material["id"]]
+
+    assert (await remover(client, material["id"])).status_code == 204
+
+    listagem = await client.get(listagem_url, headers=headers())
+    assert listagem.status_code == 200
+    assert listagem.json() == []
+    pesquisa = await client.get(pesquisa_url, params=termo, headers=headers())
+    assert pesquisa.status_code == 200
+    assert pesquisa.json() == []
+    download = await client.get(f"{URL}/{material['id']}/download", headers=headers())
+    assert download.status_code == 404
+
+
+async def test_outro_utilizador_nao_pode_remover(
+    client: AsyncClient,
+    material: dict,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    response = await remover(client, material["id"], h=headers("docente"))
+
+    assert response.status_code == 403
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        assert guardado.estado == EstadoMaterial.PUBLICADO
+        assert guardado.removido_em is None
+
+
+async def test_remover_duas_vezes_devolve_409(client: AsyncClient, material: dict) -> None:
+    assert (await remover(client, material["id"])).status_code == 204
+
+    response = await remover(client, material["id"])
+
+    assert response.status_code == 409
+
+
+async def test_remover_material_inexistente_devolve_404(client: AsyncClient) -> None:
+    response = await remover(client, str(uuid.uuid4()))
+
+    assert response.status_code == 404
+
+
+async def test_remover_sem_autor_devolve_401(client: AsyncClient, material: dict) -> None:
+    response = await remover(client, material["id"], h=headers(autor=None))
+
+    assert response.status_code == 401
+
+
+# --- US-031 — Nova versão do próprio material ---
+
+NOVO_PDF = PDF + b"\n% versao 2\n"
+
+
+async def nova_versao(client: AsyncClient, material_id: str, *, files=None, data=None, h=None):
+    return await client.post(
+        f"{URL}/{material_id}/versoes",
+        files=files or ficheiro("resumo-v2.pdf", NOVO_PDF),
+        data=data,
+        headers=headers() if h is None else h,
+    )
+
+
+async def versoes_guardadas(
+    session_factory: async_sessionmaker[AsyncSession], material_id: str
+) -> list[tuple[VersaoMaterial, StoredFile]]:
+    async with session_factory() as session:
+        resultado = await session.execute(
+            select(VersaoMaterial, StoredFile)
+            .join(StoredFile, VersaoMaterial.ficheiro_id == StoredFile.id)
+            .where(VersaoMaterial.material_id == uuid.UUID(material_id))
+            .order_by(VersaoMaterial.numero)
+        )
+        return [(versao, guardado) for versao, guardado in resultado.all()]
+
+
+async def test_autor_publica_nova_versao_e_preserva_a_anterior(
+    client: AsyncClient,
+    material: dict,
+    storage: FakeStorage,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    response = await nova_versao(client, material["id"])
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["versao_atual"]["numero"] == 2
+    assert body["versao_atual"]["ficheiro"]["nome_original"] == "resumo-v2.pdf"
+    assert body["versao_atual"]["ficheiro"]["sha256"] == hashlib.sha256(NOVO_PDF).hexdigest()
+    for campo in material.keys() - {"versao_atual", "publicado_em"}:
+        assert body[campo] == material[campo]
+    assert body["publicado_em"].rstrip("Z") == material["publicado_em"].rstrip("Z")
+
+    [(v1, original), (v2, novo)] = await versoes_guardadas(session_factory, material["id"])
+    assert (v1.numero, v2.numero) == (1, 2)
+    assert original.original_name == "resumo.pdf"
+    assert original.checksum_sha256 == hashlib.sha256(PDF).hexdigest()
+    assert storage.uploads.keys() == {original.object_key, novo.object_key}
+    assert storage.uploads[original.object_key]["data"] == PDF
+    assert storage.uploads[novo.object_key]["data"] == NOVO_PDF
+
+
+async def test_download_devolve_a_nova_versao(
+    client: AsyncClient, material: dict, storage: FakeStorage
+) -> None:
+    assert (await nova_versao(client, material["id"])).status_code == 201
+
+    response = await client.get(f"{URL}/{material['id']}/download", headers=headers())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["nome_original"] == "resumo-v2.pdf"
+    assert response.json()["sha256"] == hashlib.sha256(NOVO_PDF).hexdigest()
+    assert storage.presigned["key"].startswith(f"materials/{material['id']}/v2/")
+
+
+async def test_nova_versao_guarda_o_resumo_da_alteracao(
+    client: AsyncClient, material: dict, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    response = await nova_versao(
+        client, material["id"], data={"resumo_alteracao": "Corrige o capítulo 2"}
+    )
+
+    assert response.status_code == 201, response.text
+    [(v1, _), (v2, _)] = await versoes_guardadas(session_factory, material["id"])
+    assert v1.resumo_alteracao is None
+    assert v2.resumo_alteracao == "Corrige o capítulo 2"
+
+
+async def test_outro_utilizador_nao_pode_publicar_versao(
+    client: AsyncClient,
+    material: dict,
+    storage: FakeStorage,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    uploads_antes = dict(storage.uploads)
+
+    response = await nova_versao(client, material["id"], h=headers("docente"))
+
+    assert response.status_code == 403
+    assert len(await versoes_guardadas(session_factory, material["id"])) == 1
+    assert storage.uploads == uploads_antes
+
+
+async def test_nova_versao_de_material_removido_devolve_409(
+    client: AsyncClient, material: dict
+) -> None:
+    assert (await remover(client, material["id"])).status_code == 204
+
+    response = await nova_versao(client, material["id"])
+
+    assert response.status_code == 409
+
+
+async def test_nova_versao_de_material_inexistente_devolve_404(
+    client: AsyncClient, storage: FakeStorage
+) -> None:
+    response = await nova_versao(client, str(uuid.uuid4()))
+
+    assert response.status_code == 404
+
+
+async def test_nova_versao_sem_autor_devolve_401(client: AsyncClient, material: dict) -> None:
+    response = await nova_versao(client, material["id"], h=headers(autor=None))
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("nome", "conteudo", "codigo"),
+    [("programa.exe", b"MZ", 415), ("resumo.pdf", b"", 422)],
+)
+async def test_nova_versao_rejeita_ficheiro_invalido(
+    client: AsyncClient,
+    material: dict,
+    storage: FakeStorage,
+    session_factory: async_sessionmaker[AsyncSession],
+    nome: str,
+    conteudo: bytes,
+    codigo: int,
+) -> None:
+    uploads_antes = dict(storage.uploads)
+
+    response = await nova_versao(client, material["id"], files=ficheiro(nome, conteudo))
+
+    assert response.status_code == codigo
+    assert len(await versoes_guardadas(session_factory, material["id"])) == 1
+    assert storage.uploads == uploads_antes
+
+
+async def test_autor_publica_nova_versao_de_material_elearning(
+    client: AsyncClient, material: dict, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        guardado.origem = OrigemMaterial.ELEARNING
+        await session.commit()
+
+    response = await nova_versao(client, material["id"])
+
+    assert response.status_code == 201, response.text
+    assert response.json()["versao_atual"]["numero"] == 2
+    assert response.json()["origem"] == "elearning"
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        assert guardado.origem == OrigemMaterial.ELEARNING
+
+
+async def test_nova_versao_apaga_ficheiro_se_a_base_de_dados_falhar(
+    client: AsyncClient,
+    material: dict,
+    storage: FakeStorage,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    chaves_antes = set(storage.uploads)
+
+    async def sessao_que_falha():
+        async with session_factory() as session:
+
+            async def commit_falhado() -> None:
+                raise RuntimeError("falha simulada")
+
+            session.commit = commit_falhado  # type: ignore[method-assign]
+            yield session
+
+    app.dependency_overrides[get_db_session] = sessao_que_falha
+    response = await nova_versao(client, material["id"])
+    assert response.status_code == 500
+
+    [key] = set(storage.uploads) - chaves_antes
+    assert storage.deleted == [key]
+    assert len(await versoes_guardadas(session_factory, material["id"])) == 1
+
+
+async def resumo_do_topico(client: AsyncClient, material: dict, *, h=None) -> dict:
+    response = await client.get(
+        f"{URL}?topico_id={material['topico_id']}", headers=headers() if h is None else h
+    )
+    assert response.status_code == 200, response.text
+    [resumo] = response.json()
+    return resumo
+
+
+async def test_resumo_indica_que_o_autor_pode_gerir(client: AsyncClient, material: dict) -> None:
+    assert (await resumo_do_topico(client, material))["pode_gerir"] is True
+
+
+async def test_resumo_indica_que_outro_utilizador_nao_pode_gerir(
+    client: AsyncClient, material: dict
+) -> None:
+    resumo = await resumo_do_topico(client, material, h=headers("docente"))
+    assert resumo["pode_gerir"] is False
+
+
+async def test_autor_de_material_elearning_pode_gerir_mas_nao_editar_metadados(
+    client: AsyncClient, material: dict, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    async with session_factory() as session:
+        guardado = await session.get(Material, uuid.UUID(material["id"]))
+        guardado.origem = OrigemMaterial.ELEARNING
+        await session.commit()
+
+    resumo = await resumo_do_topico(client, material)
+
+    assert resumo["pode_gerir"] is True
+    assert resumo["pode_editar_metadados"] is False

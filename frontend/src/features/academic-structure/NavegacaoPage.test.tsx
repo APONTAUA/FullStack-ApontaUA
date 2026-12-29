@@ -25,6 +25,7 @@ const MATERIAL: MaterialResumo = {
   publicado_em: '2026-11-20T10:00:00Z',
   pode_sugerir: true,
   pode_editar_metadados: false,
+  pode_gerir: false,
   versao_atual: { numero: 2, ficheiro: { nome_original: 'resumo.pdf', tipo: 'application/pdf', tamanho_bytes: 10 } },
 }
 
@@ -34,6 +35,7 @@ let pedidos: string[]
 let requisicoes: RequestInit[]
 let corpoPublicacao: FormData | undefined
 let erroPublicacao = false
+let erroGestao: number | null = null
 
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input)
@@ -70,6 +72,15 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       },
       201,
     )
+  }
+  if (url.endsWith('/materiais/m1/versoes') || init?.method === 'DELETE') {
+    if (erroGestao) return json({ detail: 'erro' }, erroGestao)
+    if (init?.method === 'DELETE') {
+      materiais = []
+      return new Response(null, { status: 204 })
+    }
+    materiais = [{ ...materiais[0], versao_atual: { ...MATERIAL.versao_atual, numero: 3 } }]
+    return json(materiais[0], 201)
   }
   if (url.endsWith('/cursos')) return json(cursos)
   if (url.endsWith('/anos-letivos'))
@@ -134,6 +145,7 @@ beforeEach(() => {
   requisicoes = []
   corpoPublicacao = undefined
   erroPublicacao = false
+  erroGestao = null
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -343,6 +355,114 @@ describe('NavegacaoPage', () => {
     })
     render(<NavegacaoPage />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível contactar o servidor.')
+  })
+
+  async function abrirTopico() {
+    await abrirCurso()
+    fireEvent.click(screen.getByRole('button', { name: /Projeto em Engenharia Informática/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Requisitos/ }))
+    await screen.findByText('Resumo de requisitos')
+  }
+
+  async function enviarNovaVersao() {
+    fireEvent.click(screen.getByRole('button', { name: 'Nova versão' }))
+    const form = screen.getByRole('form', { name: 'Nova versão de Resumo de requisitos' })
+    const ficheiro = new window.File(['%PDF-1.7'], 'v3.pdf', { type: 'application/pdf' })
+    await userEvent.setup().upload(within(form).getByLabelText('Ficheiro'), ficheiro)
+    fireEvent.change(within(form).getByLabelText('Resumo da alteração (opcional)'), {
+      target: { value: 'Corrige o capítulo 2' },
+    })
+    fireEvent.submit(form)
+  }
+
+  const escritas = () => requisicoes.filter(({ method }) => method === 'POST' || method === 'DELETE')
+
+  it('mostra as ações de gestão no cartão quando pode_gerir, mesmo sem poder editar metadados', async () => {
+    materiais = [{ ...MATERIAL, origem: 'elearning', pode_sugerir: false, pode_gerir: true }]
+    await abrirTopico()
+
+    const cartao = within(document.querySelector('.material-item') as HTMLElement)
+    expect(cartao.getByRole('button', { name: 'Nova versão' })).toBeInTheDocument()
+    expect(cartao.getByRole('button', { name: 'Remover' })).toBeInTheDocument()
+    expect(cartao.queryByRole('button', { name: 'Editar metadados' })).not.toBeInTheDocument()
+  })
+
+  it('não mostra as ações de gestão quando pode_gerir é falso', async () => {
+    await abrirTopico()
+
+    expect(screen.queryByRole('button', { name: 'Nova versão' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remover' })).not.toBeInTheDocument()
+  })
+
+  it('publica uma nova versão, recarrega a lista e mostra o sucesso', async () => {
+    materiais = [{ ...MATERIAL, pode_gerir: true }]
+    await abrirTopico()
+
+    await enviarNovaVersao()
+
+    expect(await screen.findByText(/versão 3 \(resumo\.pdf\)/)).toBeInTheDocument()
+    expect(screen.getByText('A versão 3 de “Resumo de requisitos” foi publicada.')).toHaveAttribute('role', 'status')
+    const corpo = escritas()[0].body as FormData
+    expect(corpo.get('ficheiro')).toMatchObject({ name: 'v3.pdf' })
+    expect(corpo.get('resumo_alteracao')).toBe('Corrige o capítulo 2')
+  })
+
+  it('remove depois de confirmar, recarrega a lista e mostra o sucesso', async () => {
+    materiais = [{ ...MATERIAL, pode_gerir: true }]
+    const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await abrirTopico()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }))
+
+    expect(await screen.findByText('Este tópico ainda não tem notas de estudo publicadas.')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('O material “Resumo de requisitos” foi removido.')
+    expect(confirmar).toHaveBeenCalledWith(
+      'Tens a certeza? O material deixa de estar visível, mas o histórico é guardado.',
+    )
+    expect(escritas().map(({ method }) => method)).toEqual(['DELETE'])
+    confirmar.mockRestore()
+  })
+
+  it('não remove quando a confirmação é cancelada', async () => {
+    materiais = [{ ...MATERIAL, pode_gerir: true }]
+    const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await abrirTopico()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }))
+
+    expect(escritas()).toHaveLength(0)
+    expect(screen.getByText('Resumo de requisitos')).toBeInTheDocument()
+    confirmar.mockRestore()
+  })
+
+  it.each([
+    [403, /Só o autor pode alterar ou remover/],
+    [409, /removido ou alterado entretanto/],
+    [413, /excede o tamanho máximo/],
+    [415, /Formato não suportado/],
+    [503, /armazenamento de ficheiros está indisponível/],
+  ])('mostra uma mensagem quando a nova versão falha com %i', async (status, mensagem) => {
+    materiais = [{ ...MATERIAL, pode_gerir: true }]
+    erroGestao = status
+    await abrirTopico()
+
+    await enviarNovaVersao()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(mensagem)
+    expect(screen.queryByText(/foi publicada/)).not.toBeInTheDocument()
+  })
+
+  it('mostra uma mensagem quando a remoção falha', async () => {
+    materiais = [{ ...MATERIAL, pode_gerir: true }]
+    erroGestao = 409
+    const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await abrirTopico()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/removido ou alterado entretanto/)
+    expect(screen.getByText('Resumo de requisitos')).toBeInTheDocument()
+    confirmar.mockRestore()
   })
 
   it('abre materiais relacionados a partir da navegação', async () => {

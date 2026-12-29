@@ -106,6 +106,7 @@ export type MaterialResumo = {
   publicado_em: string
   pode_sugerir: boolean
   pode_editar_metadados: boolean
+  pode_gerir: boolean
   versao_atual: {
     numero: number
     ficheiro: { nome_original: string; tipo: string; tamanho_bytes: number }
